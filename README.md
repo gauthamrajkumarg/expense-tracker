@@ -24,7 +24,29 @@ Install these tools before starting local development:
 - Node.js and npm (version will be pinned during frontend setup)
 - Docker Desktop with Docker Compose
 
-Detailed startup commands will be added as the Sprint 0 services are bootstrapped.
+## Local configuration
+
+Create local configuration files from the committed examples:
+
+```powershell
+Copy-Item backend/.env.example backend/.env
+Copy-Item frontend/.env.example frontend/.env.local
+```
+
+On macOS or Linux:
+
+```bash
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
+```
+
+The required settings are:
+
+- `MongoDb__ConnectionString`: MongoDB connection string used by the backend
+- `MongoDb__DatabaseName`: MongoDB database used by the backend
+- `VITE_API_BASE_URL`: absolute backend URL used by the frontend
+
+Local environment files are ignored by Git. Only the `.env.example` templates should be committed. See [docs/configuration.md](docs/configuration.md) for the configuration contract and validation rules.
 
 ## Tech stack
 
