@@ -1,0 +1,211 @@
+# Architecture specification
+
+## Purpose
+
+Expense Tracker is a modular monolith for personal expense management. The first release prioritizes a simple deployment model, explicit module boundaries, and the ability to evolve without introducing distributed-system complexity.
+
+## System context
+
+```text
+Browser
+  │ HTTPS / JSON
+  ▼
+React + TypeScript SPA
+  │ REST API
+  ▼
+ASP.NET Core Web API
+  │ MongoDB driver
+  ▼
+MongoDB
+```
+
+The browser never connects directly to MongoDB. The API owns authentication, authorization, validation, business rules, and persistence.
+
+## Repository structure
+
+```text
+.
+├── backend/
+│   ├── src/
+│   │   ├── ExpenseTracker.Api/
+│   │   ├── ExpenseTracker.Application/
+│   │   ├── ExpenseTracker.Domain/
+│   │   └── ExpenseTracker.Infrastructure/
+│   └── tests/
+│       ├── ExpenseTracker.UnitTests/
+│       └── ExpenseTracker.IntegrationTests/
+├── frontend/
+│   ├── src/
+│   │   ├── app/
+│   │   ├── components/
+│   │   ├── features/
+│   │   ├── lib/
+│   │   └── types/
+│   └── tests/
+├── docs/
+│   └── decisions/
+└── .github/
+```
+
+## Backend boundaries
+
+### ExpenseTracker.Api
+
+HTTP boundary and composition root.
+
+Responsibilities:
+
+- configure dependency injection and middleware
+- expose REST endpoints and OpenAPI
+- authenticate requests and enforce authorization
+- translate application results into HTTP responses
+- validate required configuration during startup
+
+It may reference Application and Infrastructure. It must not contain persistence or domain rules.
+
+### ExpenseTracker.Application
+
+Use cases and application contracts.
+
+Responsibilities:
+
+- coordinate commands and queries
+- define repository/service interfaces
+- validate use-case input
+- map domain results to application DTOs
+
+It may reference Domain. It must not depend on ASP.NET Core, MongoDB, or other infrastructure concerns.
+
+### ExpenseTracker.Domain
+
+Core business model and rules.
+
+Responsibilities:
+
+- entities and value objects
+- domain invariants
+- domain-specific calculations
+
+It has no project dependency on the other backend layers.
+
+### ExpenseTracker.Infrastructure
+
+External system implementations.
+
+Responsibilities:
+
+- MongoDB collections, mappings, and repositories
+- token and password-hashing adapters
+- clock or other platform integrations
+
+It may reference Application and Domain. API selects and registers its implementations.
+
+### Tests
+
+- Unit tests exercise Domain and Application behavior without external services.
+- Integration tests exercise API, configuration, authorization, and MongoDB integration using isolated test infrastructure.
+
+## Frontend boundaries
+
+### app
+
+Application bootstrap, providers, routing, layouts, and global styles.
+
+### features
+
+Business capabilities grouped by domain, for example `auth`, `categories`, `transactions`, `dashboard`, `budgets`, and `exports`. A feature owns its screens, hooks, API calls, and feature-specific components.
+
+### components
+
+Reusable presentation components that are not tied to one business feature.
+
+### lib
+
+Shared infrastructure such as the HTTP client, configuration loader, date/currency formatting, and generic utilities.
+
+### types
+
+Cross-feature TypeScript types. Feature-only types remain inside their feature.
+
+### tests
+
+Cross-feature test setup and end-to-end or integration test support. Unit tests may live next to the source they cover.
+
+## Dependency rules
+
+```text
+API ───────► Application ───────► Domain
+ │                 ▲                ▲
+ └──► Infrastructure ───────────────┘
+```
+
+- Domain must remain independent.
+- Application depends only on Domain abstractions and models.
+- Infrastructure implements contracts defined by Application.
+- API is the composition root.
+- Frontend features access the backend through a shared HTTP client; components do not call endpoints directly.
+- No client input or token claim is trusted without server-side validation.
+
+## API conventions
+
+- Base path: `/api`
+- JSON request and response bodies
+- Resource-oriented routes
+- Standard HTTP status codes
+- Problem Details responses for errors
+- UTC timestamps at system boundaries
+- OpenAPI enabled in development
+- `/health` endpoint for local and deployment health checks
+
+API versioning is deferred until a breaking public contract exists.
+
+## Data ownership
+
+MongoDB is the system of record. Collections are owned by the backend and are not accessed directly by the frontend.
+
+Initial collections are expected to include:
+
+- users
+- categories
+- transactions
+- budgets
+
+Every user-owned record includes a user identifier. Repository queries must scope by the authenticated user so object identifiers alone never grant access.
+
+## Configuration
+
+Backend settings use ASP.NET Core hierarchical keys:
+
+- `MongoDb:ConnectionString`
+- `MongoDb:DatabaseName`
+
+Frontend settings use Vite variables:
+
+- `VITE_API_BASE_URL`
+
+Required configuration must be validated at startup. Secrets must not be shipped to the browser or committed to Git. See [configuration.md](configuration.md).
+
+## Security baseline
+
+- hash passwords using a current adaptive password-hashing algorithm
+- never log credentials, authentication tokens, or connection strings
+- enforce authorization on every user-owned resource
+- validate request bodies and route/query parameters
+- configure CORS with explicit development and deployment origins
+- return safe errors without internal stack traces outside development
+
+## Observability
+
+The API should produce structured logs with request correlation identifiers. Health checks should distinguish application liveness from dependency readiness when deployment needs require it.
+
+## Evolution rules
+
+Use an architecture decision record in `docs/decisions/` when a change:
+
+- introduces a new external service or datastore
+- changes authentication or authorization strategy
+- changes the dependency direction above
+- creates a new deployable component
+- adopts a convention affecting multiple features
+
+This specification is intentionally small. New layers or services require a demonstrated need rather than anticipated complexity.
