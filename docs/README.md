@@ -2,8 +2,9 @@
 
 Architecture decisions, setup notes, and project conventions live in this directory.
 
-## Planned documents
+## Documents
 
-- Local development setup
-- System architecture
-- API and data-model decisions
+- [Architecture specification](architecture.md)
+- [Environment configuration](configuration.md)
+- [Development workflow and pre-commit checks](development.md)
+- Architecture decisions in `decisions/`
