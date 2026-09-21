@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - ".pre-commit-config.yaml"
       - ".github/workflows/backend-ci.yml"
   push:
     branches:
@@ -11,13 +12,14 @@ on:
       - main
     paths:
       - "backend/**"
+      - ".pre-commit-config.yaml"
       - ".github/workflows/backend-ci.yml"
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  quality:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,5 +37,14 @@ jobs:
       - name: Restore
         run: dotnet restore ExpenseTracker.sln
 
+      - name: Check formatting
+        run: dotnet format ExpenseTracker.sln whitespace --verify-no-changes --no-restore
+
+      - name: Run analyzers
+        run: dotnet format ExpenseTracker.sln analyzers --verify-no-changes --no-restore
+
       - name: Build
         run: dotnet build ExpenseTracker.sln --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test ExpenseTracker.sln --configuration Release --no-restore --no-build
