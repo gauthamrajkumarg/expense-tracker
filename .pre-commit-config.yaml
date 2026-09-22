@@ -24,9 +24,9 @@ repos:
         pass_filenames: false
         always_run: true
 
-      - id: backend-local-config
-        name: Backend local configuration startup
-        entry: bash backend/tests/verify-local-config.sh
+      - id: backend-configuration
+        name: Backend configuration startup and precedence
+        entry: python backend/tests/verify_local_config.py
         language: system
         pass_filenames: false
         always_run: true
