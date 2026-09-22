@@ -51,3 +51,11 @@ jobs:
 
       - name: Verify configuration startup and precedence
         run: python3 tests/verify_local_config.py
+
+      - name: Verify local configuration is excluded from publish
+        run: |
+          dotnet publish src/ExpenseTracker.Api/ExpenseTracker.Api.csproj --configuration Release --no-restore --no-build --output publish-check
+          if find publish-check -name "appsettings.Local*.json" -print -quit | grep -q .; then
+            echo "Local configuration was included in the publish artifact." >&2
+            exit 1
+          fi
