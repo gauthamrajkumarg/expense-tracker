@@ -1,6 +1,6 @@
 # Backend guidance
 
-- Apply these rules to `backend/`; root guidance remains authoritative.
+- Root `AGENTS.md` is inherited; this file specializes and overrides it for files under `backend/`.
 - Preserve Clean Architecture dependencies: Domain has no framework or data-store dependencies; Application depends on Domain; Infrastructure implements Application contracts; API is the Kestrel composition and HTTP boundary.
 - Keep authoritative business rules in Domain/Application and expose the ASP.NET Core OpenAPI contract from API. Contract changes must regenerate the typed frontend client and pass stale-output detection.
 - Model money with decimal-safe values and explicit ISO 4217 currency codes. Preserve original and normalized amounts plus rate source and effective time.

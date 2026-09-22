@@ -1,6 +1,6 @@
 # Frontend guidance
 
-- Apply these rules to `frontend/`; root guidance remains authoritative.
+- Root `AGENTS.md` is inherited; this file specializes and overrides it for files under `frontend/`.
 - Build the responsive web application with Next.js, strict TypeScript, Tailwind, and feature-first organization. Use npm in Sprint 0; do not introduce Nx, pnpm, Turborepo, Expo, or speculative packages.
 - Consume the API only through the generated typed client exposed by the shared API boundary. Do not issue ad hoc endpoint requests from components or duplicate backend business rules.
 - Treat server-only configuration as private. Validate intentionally public variables at startup and never expose secrets through `NEXT_PUBLIC_` values.

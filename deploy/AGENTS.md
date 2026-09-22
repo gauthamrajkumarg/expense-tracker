@@ -1,6 +1,6 @@
 # Platform and deployment guidance
 
-- Apply these rules to `deploy/` and orchestration assets; root guidance remains authoritative.
+- Root `AGENTS.md` is inherited; this file specializes and overrides it for files under `deploy/`.
 - Keep Aspire as the primary local application model for API, web, MongoDB, and development telemetry. Maintain Docker Compose as a portable fallback with the same core topology and health/dependency behavior.
 - Build separate hardened API and web images with multi-stage builds, minimal runtimes, non-root users, graceful shutdown, health checks, and read-only-root-filesystem compatibility. Never bake secrets or local configuration into images.
 - Instrument through vendor-neutral OpenTelemetry and export OTLP to a Collector. Keep the full Grafana, Loki, Tempo, and Prometheus stack optional for the normal development loop.

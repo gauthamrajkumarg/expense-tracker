@@ -83,6 +83,10 @@ def validate() -> list[str]:
         instructions = agent.get("developer_instructions")
         if not isinstance(name, str) or not name.strip():
             errors.append(f"{relative_path.as_posix()} needs a non-empty name")
+        elif name != role:
+            errors.append(
+                f"{relative_path.as_posix()} name must equal registered role {role!r}"
+            )
         elif name in names:
             errors.append(f"duplicate agent name: {name}")
         else:
