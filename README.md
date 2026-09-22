@@ -29,24 +29,24 @@ Install these tools before starting local development:
 Create local configuration files from the committed examples:
 
 ```powershell
-Copy-Item backend/.env.example backend/.env
+Copy-Item backend/src/ExpenseTracker.Api/appsettings.Local.example.json backend/src/ExpenseTracker.Api/appsettings.Local.json
 Copy-Item frontend/.env.example frontend/.env.local
 ```
 
 On macOS or Linux:
 
 ```bash
-cp backend/.env.example backend/.env
+cp backend/src/ExpenseTracker.Api/appsettings.Local.example.json backend/src/ExpenseTracker.Api/appsettings.Local.json
 cp frontend/.env.example frontend/.env.local
 ```
 
 The required settings are:
 
-- `MongoDb__ConnectionString`: MongoDB connection string used by the backend
-- `MongoDb__DatabaseName`: MongoDB database used by the backend
+- `MongoDb:ConnectionString`: MongoDB connection string used by the backend
+- `MongoDb:DatabaseName`: MongoDB database used by the backend
 - `VITE_API_BASE_URL`: absolute backend URL used by the frontend
 
-Local environment files are ignored by Git. Only the `.env.example` templates should be committed. See [docs/configuration.md](docs/configuration.md) for the configuration contract and validation rules.
+Local configuration files are ignored by Git. Only the `appsettings.Local.example.json` and `.env.example` templates should be committed. Deployment environment variables use `MongoDb__ConnectionString` and `MongoDb__DatabaseName` and override the local JSON file. See [docs/configuration.md](docs/configuration.md) for the configuration contract and validation rules.
 
 ## Tech stack
 
