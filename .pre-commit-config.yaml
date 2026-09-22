@@ -23,3 +23,10 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+
+      - id: backend-local-config
+        name: Backend local configuration startup
+        entry: bash backend/tests/verify-local-config.sh
+        language: system
+        pass_filenames: false
+        always_run: true
