@@ -116,7 +116,25 @@ When native work begins, share API contracts, validation schemas, domain types, 
 - Do not introduce Nx, pnpm, or Turborepo during Sprint 0.
 - Evaluate pnpm workspaces and Turborepo when a second TypeScript application or at least three independently built shared TypeScript packages exist.
 - Evaluate Nx only if project-graph enforcement, generators, or affected-only execution provides a measured benefit beyond the lighter workspace.
+- Nx Console is an optional editor interface only after Nx adoption; it is not a runtime orchestrator.
 - Use Aspire to model and run the .NET API, Next.js application, MongoDB, and development telemetry from one application model.
+- Provide Docker Compose as the portable local-development and CI fallback. Keep Aspire's application model authoritative and verify generated or maintained Compose artifacts against it.
+
+### Application servers and edge routing
+
+- Run the ASP.NET Core API on Kestrel inside its container.
+- Run the Next.js application using its standalone Node.js output inside a separate container.
+- Do not place Nginx or another proxy inside either application container.
+- Terminate public TLS and route traffic at the deployment edge.
+- Prefer Envoy Gateway for the Kubernetes Gateway API; document Traefik as the simpler compatible alternative.
+- Route web traffic to the Next.js Service and `/api` traffic to the Kestrel-backed API Service.
+- Configure forwarded headers, request limits, timeouts, and trusted proxy networks explicitly.
+
+### Local orchestration
+
+The ordinary developer workflow uses one Aspire command to run the API, web application, MongoDB, and local telemetry dashboard. A Docker Compose workflow must provide the same core API, web, and MongoDB topology without requiring Aspire.
+
+Full self-hosted observability is an optional Compose profile. It must not be required for the normal edit-build-test loop.
 
 ### API contracts
 
@@ -170,16 +188,55 @@ Pre-commit and CI must run relevant formatting, linting, type checking, tests, b
 
 ## Observability
 
-Adopt OpenTelemetry-compatible traces, metrics, and structured logs. Aspire provides local orchestration and the development dashboard. Correlate frontend/API requests without recording private financial content.
+OpenTelemetry is the permanent vendor-neutral instrumentation contract for traces, metrics, and structured logs. Application code exports OTLP to an OpenTelemetry Collector rather than coupling directly to a storage vendor.
+
+Use:
+
+- Aspire dashboard for the normal local development loop
+- an optional Docker Compose observability profile with OpenTelemetry Collector, Prometheus, Loki, Tempo, and Grafana
+- the same OTLP boundary in Kubernetes
+- Elastic/ELK only as an alternative collector destination when advanced full-text search or an existing Elastic operating model justifies it
+
+Correlate frontend, API, and background-job activity without recording private financial content. Define retention and redaction policies before production ingestion.
 
 Monitor:
 
-- API latency and error rate
+- API latency, traffic, saturation, and error rate
 - import duration and failure category
 - exchange-rate dependency health
 - background job backlog
 - authentication and authorization failures
 - client-side errors and failed API operations
+- pod restarts, readiness failures, resource pressure, and deployment regressions
+
+## Container images
+
+Build and release separate `expense-tracker-api` and `expense-tracker-web` images. Each image must use a multi-stage build, a minimal runtime base, a non-root user, graceful termination, health checks, and read-only-root-filesystem compatibility. No secret or local configuration file may be included.
+
+Publish images to GitHub Container Registry using semantic release tags and immutable commit-SHA tags. Generate an SBOM, scan dependencies and images, sign the images, attach build provenance, and deploy by digest. Build once and promote the same digest between environments.
+
+## Kubernetes deployment and maintenance
+
+Maintain a distribution-neutral Helm chart for the API and web applications. Aspire may generate deployment artifacts for comparison or bootstrapping, but reviewed Helm sources remain the reproducible Kubernetes deployment contract.
+
+The deployment must include:
+
+- separate API and web Deployments and ClusterIP Services
+- Gateway API or Ingress routing with TLS termination
+- ConfigMaps for non-secret settings and External Secrets-compatible references for secrets
+- startup, readiness, and liveness probes
+- CPU and memory requests and limits
+- horizontal autoscaling policies
+- rolling-update settings and graceful termination
+- PodDisruptionBudgets for replicated workloads
+- restricted security contexts and NetworkPolicies
+- topology spread for replicated pods
+- smoke-test, maintenance, and migration Jobs where required
+- revision history and rollback to a previously verified image digest
+
+Use a named-volume MongoDB container for local development. A Kubernetes demonstration may use the MongoDB Community Operator or a clearly labeled non-production single-node deployment. A real production deployment must use a managed service or properly operated replica set with tested backup, restore, upgrade, and disaster-recovery procedures.
+
+The release pipeline must test both applications, verify generated OpenAPI clients, build images once, generate SBOMs, scan and sign images, validate the Helm chart, deploy to a temporary namespace, run smoke tests, and promote verified digests. Maintenance includes automated dependency updates, base-image rebuilds, backup-restore drills, certificate monitoring, observability alerts, and documented upgrade and rollback runbooks.
 
 ## Roadmap
 
@@ -190,10 +247,12 @@ Monitor:
 Planned scope:
 
 - update issue #3 to Next.js, TypeScript, Tailwind, responsive shell, accessibility baseline, linting, testing, and production build
-- update issue #4 to include containerized MongoDB connectivity and Aspire orchestration
+- update issue #4 to include containerized MongoDB connectivity, Aspire orchestration, and a portable Docker Compose workflow
 - update issue #5 for backend and Next.js configuration validation
 - add typed OpenAPI client generation and stale-contract verification
 - add frontend CI and pre-commit gates
+- establish separate development container images for the Kestrel API and Next.js standalone server
+- document the future OpenTelemetry Collector and Kubernetes deployment boundaries
 - update architecture, configuration, and development documentation
 - run a fresh-clone full-stack smoke test
 
@@ -285,10 +344,11 @@ Planned scope:
 
 Planned scope:
 
-- OpenTelemetry dashboards and alerts
-- dependency and container security scanning
-- deployment pipeline and environment promotion
-- backup and restore verification
+- OpenTelemetry Collector with Grafana, Loki, Tempo, and Prometheus dashboards and alerts
+- hardened API and web images published to GHCR with SBOMs, scanning, signing, and provenance
+- distribution-neutral Helm chart with Gateway API routing, probes, resource policies, disruption protection, and rollback
+- deployment pipeline and digest promotion through a temporary smoke-test namespace
+- MongoDB backup and restore verification
 - privacy export and deletion
 - performance and accessibility audits
 - seeded demonstration environment
