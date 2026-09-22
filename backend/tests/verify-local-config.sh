@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-api_directory="src/ExpenseTracker.Api"
+script_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+backend_directory="$(cd -- "$script_directory/.." && pwd)"
+api_directory="$backend_directory/src/ExpenseTracker.Api"
 local_config="$api_directory/appsettings.Local.json"
 output_file="$(mktemp)"
 
