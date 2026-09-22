@@ -2,7 +2,7 @@
 
 ## Install the pre-commit hook
 
-The repository uses [pre-commit](https://pre-commit.com/) to run formatting, analyzer, and test checks before a commit is created.
+The repository uses [pre-commit](https://pre-commit.com/) to run formatting, analyzer, test, and configuration checks before a commit is created.
 
 Install `pre-commit` using your preferred Python tool, then initialize the repository hook:
 
@@ -12,7 +12,7 @@ dotnet restore backend/ExpenseTracker.sln
 pre-commit install
 ```
 
-The installation is per clone. The committed configuration is `.pre-commit-config.yaml`.
+The installation is per clone. The committed configuration is `.pre-commit-config.yaml`. Python is also used by the cross-platform backend configuration check.
 
 ## Checks
 
@@ -21,6 +21,9 @@ Every commit runs:
 1. `dotnet format ... whitespace --verify-no-changes` for deterministic formatting.
 2. `dotnet format ... analyzers --verify-no-changes` for .NET analyzer diagnostics that have fixes.
 3. `dotnet test` in Release configuration.
+4. `python backend/tests/verify_local_config.py` to verify missing and blank configuration failures, valid local JSON startup, and environment/command-line precedence.
+
+The configuration check preserves and restores any existing ignored `appsettings.Local.json` byte-for-byte.
 
 Run the complete suite manually at any time:
 
