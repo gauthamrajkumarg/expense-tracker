@@ -16,11 +16,13 @@ Build a privacy-first cross-border personal finance intelligence platform for fr
 The repository remains a language-agnostic monorepo with separately deployable applications. Adopt the following platform direction:
 
 - **API:** ASP.NET Core 10 in C#, retaining Clean Architecture boundaries for API, Application, Domain, and Infrastructure.
-- **Web:** a Next.js web application using TypeScript; authoritative business logic remains in the .NET API.
+- **Web:** a Next.js web application using TypeScript and Tailwind CSS; authoritative business logic remains in the .NET API.
 - **Data:** MongoDB.
+- **API contracts:** the ASP.NET Core OpenAPI document is the authoritative HTTP contract. Generate a typed TypeScript client from it, require frontend features to use that shared client, and fail CI when committed generated output is stale or a breaking contract changes without an intentional update.
 - **Local orchestration:** Aspire is the authoritative application model for the API, web application, MongoDB, and development telemetry. Docker Compose is the portable local-development and CI fallback and must provide the same core API, web, and MongoDB topology.
 - **Observability:** OpenTelemetry is the permanent vendor-neutral instrumentation contract. Applications export OTLP to an OpenTelemetry Collector rather than coupling directly to a storage vendor.
 - **Deployment:** reviewed, distribution-neutral Helm sources are the reproducible Kubernetes deployment contract for separate API and web workloads. Aspire-generated artifacts may be used for comparison or bootstrapping, not as the deployment contract.
+- **Repository flow:** `develop` is the integration branch; `main` remains stable and release-ready.
 
 Adopt this platform in stages. Start with the responsive web MVP and evaluate PWA improvements before evaluating Expo/native work after device requirements are validated. Use npm initially; defer additional TypeScript workspace tooling until the stated adoption thresholds are met. Keep full self-hosted observability optional for the normal edit-build-test loop.
 
