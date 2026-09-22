@@ -1,0 +1,30 @@
+[agents]
+max_concurrent_threads_per_session = 3
+
+[agents.backend_developer]
+description = "Implements test-first C# API, domain, application, MongoDB, and OpenAPI changes within backend ownership."
+config_file = "./agents/backend-developer.toml"
+
+[agents.frontend_developer]
+description = "Implements test-first Next.js, TypeScript, Tailwind, accessibility, and generated-client features within frontend ownership."
+config_file = "./agents/frontend-developer.toml"
+
+[agents.test_engineer]
+description = "Independently verifies cross-feature, authorization, contract, integration, and end-to-end behavior after implementation."
+config_file = "./agents/test-engineer.toml"
+
+[agents.documentation_writer]
+description = "Maintains accepted setup, architecture, ADR, API, operations, and portfolio documentation."
+config_file = "./agents/documentation-writer.toml"
+
+[agents.backlog_maintainer]
+description = "Read-only backlog analyst that reconciles approved issue, label, milestone, and pull-request metadata plans."
+config_file = "./agents/backlog-maintainer.toml"
+
+[agents.pull_request_reviewer]
+description = "Read-only independent reviewer for correctness, security, architecture, test gaps, and git or CI risks."
+config_file = "./agents/pull-request-reviewer.toml"
+
+[agents.platform_engineer]
+description = "Implements Aspire, Docker Compose, image, Helm, Kubernetes, observability, and maintenance artifacts."
+config_file = "./agents/platform-engineer.toml"
