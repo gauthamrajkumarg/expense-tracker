@@ -1,17 +1,17 @@
 # Environment configuration
 
-Configuration is supplied through environment variables. Local values belong in ignored environment files; deployed values should be provided by the target platform's secret/configuration system.
+The backend supports an ignored local JSON file for development and environment variables for deployment. The frontend uses an ignored Vite environment file. Deployed values should come from the target platform's secret/configuration system.
 
 ## Backend
 
-| Variable | Required | Example | Purpose |
-| --- | --- | --- | --- |
-| `MongoDb__ConnectionString` | Yes | `mongodb://localhost:27017` | MongoDB connection string |
-| `MongoDb__DatabaseName` | Yes | `expense_tracker` | Application database name |
+| Configuration key | Environment variable | Required | Example | Purpose |
+| --- | --- | --- | --- | --- |
+| `MongoDb:ConnectionString` | `MongoDb__ConnectionString` | Yes | `mongodb://localhost:27017` | MongoDB connection string |
+| `MongoDb:DatabaseName` | `MongoDb__DatabaseName` | Yes | `expense_tracker` | Application database name |
 
-ASP.NET Core maps `__` to nested configuration sections, so these variables become `MongoDb:ConnectionString` and `MongoDb:DatabaseName`.
+ASP.NET Core maps `__` to nested configuration sections. Environment variables and command-line arguments override values from `appsettings.Local.json`.
 
-During backend bootstrap, startup validation must reject missing or blank values with a configuration error that names the missing key. Connection strings must never be written to application logs.
+At startup, validation rejects missing or blank values with a configuration error that names the missing key. Connection strings must never be written to application logs.
 
 ## Frontend
 
@@ -26,12 +26,19 @@ During frontend bootstrap, the configuration module must reject a missing value 
 From the repository root:
 
 ```powershell
-Copy-Item backend/.env.example backend/.env
+Copy-Item backend/src/ExpenseTracker.Api/appsettings.Local.example.json backend/src/ExpenseTracker.Api/appsettings.Local.json
 Copy-Item frontend/.env.example frontend/.env.local
 ```
 
-Then edit the copied files if your local ports or database settings differ. Both destinations are ignored by Git.
+On macOS or Linux:
+
+```bash
+cp backend/src/ExpenseTracker.Api/appsettings.Local.example.json backend/src/ExpenseTracker.Api/appsettings.Local.json
+cp frontend/.env.example frontend/.env.local
+```
+
+Edit the copied files if your local ports or database settings differ. Both destinations are ignored by Git.
 
 ## Deployment
 
-Supply the same keys through the deployment environment. Use the platform's secret store for the MongoDB connection string and normal configuration for non-secret values. Do not deploy committed local environment files.
+Supply `MongoDb__ConnectionString` and `MongoDb__DatabaseName` through the deployment environment. Use the platform's secret store for the MongoDB connection string and normal configuration for non-secret values. Environment variables take precedence over local JSON; do not deploy `appsettings.Local.json` or frontend local environment files.
