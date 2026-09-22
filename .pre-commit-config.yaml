@@ -1,0 +1,32 @@
+minimum_pre_commit_version: "3.7.0"
+
+repos:
+  - repo: local
+    hooks:
+      - id: dotnet-format
+        name: .NET format
+        entry: dotnet format backend/ExpenseTracker.sln whitespace --verify-no-changes --no-restore
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: dotnet-lint
+        name: .NET analyzers
+        entry: dotnet format backend/ExpenseTracker.sln analyzers --verify-no-changes --no-restore
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: dotnet-test
+        name: .NET tests
+        entry: dotnet test backend/ExpenseTracker.sln --configuration Release --no-restore
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: backend-configuration
+        name: Backend configuration startup and precedence
+        entry: python backend/tests/verify_local_config.py
+        language: system
+        pass_filenames: false
+        always_run: true
