@@ -48,3 +48,6 @@ jobs:
 
       - name: Test
         run: dotnet test ExpenseTracker.sln --configuration Release --no-restore --no-build
+
+      - name: Verify local configuration startup
+        run: bash tests/verify-local-config.sh
