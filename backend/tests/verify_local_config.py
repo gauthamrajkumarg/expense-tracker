@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 from typing import Sequence
 
 SCRIPT_DIRECTORY = Path(__file__).resolve().parent
@@ -17,6 +18,10 @@ REQUIRED_ERRORS = (
     "MongoDb:ConnectionString is required.",
     "MongoDb:DatabaseName is required.",
 )
+MONGODB_ENVIRONMENT_KEYS = {
+    "mongodb__connectionstring",
+    "mongodb__databasename",
+}
 
 
 def run_api(
@@ -24,11 +29,16 @@ def run_api(
     environment_overrides: dict[str, str] | None = None,
     arguments: Sequence[str] = (),
 ) -> tuple[bool, str]:
-    environment = os.environ.copy()
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key.lower() not in MONGODB_ENVIRONMENT_KEYS
+    }
     environment.update(
         {
             "ASPNETCORE_ENVIRONMENT": "Production",
-            "ASPNETCORE_URLS": "http://127.0.0.1:5099",
+            "DOTNET_ENVIRONMENT": "Production",
+            "ASPNETCORE_URLS": "http://127.0.0.1:0",
         }
     )
     if environment_overrides:
@@ -83,16 +93,37 @@ def write_local_config(connection_string: str, database_name: str) -> None:
     )
 
 
+def move_existing_config_aside() -> Path | None:
+    if not LOCAL_CONFIG.lexists():
+        return None
+
+    descriptor, backup_name = tempfile.mkstemp(
+        prefix=".appsettings.Local.",
+        suffix=".backup",
+        dir=API_DIRECTORY,
+    )
+    os.close(descriptor)
+    backup_path = Path(backup_name)
+    backup_path.unlink()
+    LOCAL_CONFIG.replace(backup_path)
+    return backup_path
+
+
+def restore_existing_config(backup_path: Path | None) -> None:
+    LOCAL_CONFIG.unlink(missing_ok=True)
+    if backup_path is not None:
+        backup_path.replace(LOCAL_CONFIG)
+
+
 def main() -> None:
     if not API_DLL.exists():
         raise FileNotFoundError(
             f"{API_DLL} does not exist. Build the solution in Release mode first."
         )
 
-    original_contents = LOCAL_CONFIG.read_bytes() if LOCAL_CONFIG.exists() else None
+    backup_path = move_existing_config_aside()
 
     try:
-        LOCAL_CONFIG.unlink(missing_ok=True)
         assert_invalid_configuration("missing")
 
         write_local_config(" ", "")
@@ -129,10 +160,7 @@ def main() -> None:
             ),
         )
     finally:
-        if original_contents is None:
-            LOCAL_CONFIG.unlink(missing_ok=True)
-        else:
-            LOCAL_CONFIG.write_bytes(original_contents)
+        restore_existing_config(backup_path)
 
     print("Backend configuration startup checks passed.")
 
