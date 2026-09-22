@@ -94,7 +94,7 @@ def write_local_config(connection_string: str, database_name: str) -> None:
 
 
 def move_existing_config_aside() -> Path | None:
-    if not LOCAL_CONFIG.lexists():
+    if not os.path.lexists(LOCAL_CONFIG):
         return None
 
     descriptor, backup_name = tempfile.mkstemp(
