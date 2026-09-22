@@ -46,7 +46,7 @@
 
 - [ ] **Step 1: Verify the design has no placeholders or contradictory stack choices**
 
-Run a text scan for `TBD`, `TODO`, React Native in MVP scope, TypeScript backend migration, and ELK as the default stack.
+Run a text scan for incomplete placeholder markers, React Native in MVP scope, TypeScript backend migration, and ELK as the default stack.
 
 Expected: no placeholders; React Native is post-MVP; backend remains C#; OpenTelemetry plus Grafana is the default.
 
