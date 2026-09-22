@@ -374,6 +374,32 @@ Create implementation tasks only during sprint planning. Fully refine Sprints 0â
 
 Each sprint lasts two weeks with a target solo capacity of 8â€“10 story points. Capacity is a planning constraint, not a target to inflate. Carry incomplete stories forward explicitly rather than silently changing estimates.
 
+## Multi-agent development operating model
+
+Use one primary orchestrator as the accountable owner of scope, integration, verification, and final reporting. Specialized agents are task-scoped workers rather than autonomous long-lived teammates sharing one branch.
+
+Configure these roles:
+
+- backend developer for C#, ASP.NET Core, Domain/Application behavior, MongoDB, and OpenAPI
+- frontend developer for Next.js, TypeScript, Tailwind, accessibility, and generated-client consumption
+- test engineer for cross-feature integration, authorization, contract, end-to-end, and test-gap work; developers still own test-first coverage for their changes
+- documentation writer for stable setup, architecture, ADR, API, operations, and portfolio documentation
+- backlog maintainer for approved issue, label, milestone, and PR metadata changes
+- pull-request reviewer for read-only correctness, security, architecture, and missing-test findings
+- platform engineer for Aspire, Compose, images, Helm, Kubernetes policy, telemetry, and maintenance artifacts
+
+Run agents in waves with no more than three subagents alongside the primary orchestrator:
+
+1. implementation wave: backend developer, frontend developer, and test engineer on independent scopes
+2. integration wave: documentation writer and platform engineer after interfaces stabilize
+3. control and review wave: backlog maintainer and read-only reviewer after integration
+
+Parallel writers must use isolated worktrees or non-overlapping file ownership. Only the primary orchestrator integrates shared contracts. Review agents remain read-only. GitHub merge operations require an unchanged expected head SHA, green required CI, satisfied acceptance criteria, and no unresolved Critical or Important findings.
+
+Store durable repository-wide rules in root `AGENTS.md`, specialized rules in `backend/AGENTS.md`, `frontend/AGENTS.md`, and `deploy/AGENTS.md`, and role-specific Codex definitions in `.codex/agents/*.toml`. Keep permissions least-privileged. Live Kubernetes access begins read-only and is not required in Sprint 0.
+
+The GitHub integration is sufficient for current backlog, PR, review, and CI work. Add further MCP integrations only when live external context exists: Kubernetes and Grafana/Prometheus read-only access after environments exist. Do not add direct production database access or duplicate GitHub planning systems.
+
 ## Success criteria
 
 The MVP is ready when a new user can authenticate, import or enter multi-currency financial activity, review categorization, and understand cash flow, recurring obligations, budgets, and runway through a secure and accessible interface.
