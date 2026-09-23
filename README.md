@@ -44,9 +44,10 @@ The required settings are:
 
 - `MongoDb:ConnectionString`: MongoDB connection string used by the backend
 - `MongoDb:DatabaseName`: MongoDB database used by the backend
-- `NEXT_PUBLIC_API_BASE_URL`: absolute public backend URL used by browser-side frontend requests
+- Browser API path: the frontend always calls the same-origin relative `/api` path; Aspire, Compose, or the deployment gateway supplies environment-specific routing
+- `API_BASE_URL` (optional): server-only local upstream override for a Next.js proxy; never expose it with a `NEXT_PUBLIC_` prefix
 
-Local configuration files are ignored by Git. Only the `appsettings.Local.example.json` and `.env.example` templates should be committed. Deployment environment variables use `MongoDb__ConnectionString` and `MongoDb__DatabaseName` and override the local JSON file. See [docs/configuration.md](docs/configuration.md) for the configuration contract and validation rules.
+Local configuration files are ignored by Git. Only the `appsettings.Local.example.json` and `.env.example` templates should be committed. Browser builds contain no environment-specific API origin, so one web image can be promoted unchanged between environments. Deployment environment variables use `MongoDb__ConnectionString` and `MongoDb__DatabaseName` and override the local JSON file. See [docs/configuration.md](docs/configuration.md) for the configuration contract and validation rules.
 
 ## Tech stack
 

@@ -23,7 +23,7 @@
 - Use OpenTelemetry as the vendor-neutral telemetry contract.
 - Do not give agents direct production database access or initial write access to live Kubernetes.
 - Parallel writers require isolated worktrees or non-overlapping file ownership.
-- Merge only when the expected head SHA is unchanged, required CI is green, acceptance criteria are met, and no Critical or Important review finding remains.
+- Agents may hand a pull request to the repository owner only when the expected head SHA is unchanged, required CI is green, acceptance criteria are met, every actionable review thread is resolved, and no Critical or Important finding remains. Only the owner approves and merges.
 - Keep `main` as the stable-release branch and `develop` as the integration branch.
 
 ## Review Focus
@@ -151,7 +151,7 @@ Acceptance criteria must cover a named MongoDB volume, backend connectivity, Asp
 
 - [ ] **Step 3: Update issue #5 to 1 point**
 
-Make the remaining scope explicit: Next.js API-base configuration, safe public-variable handling, fail-fast validation, examples, Git ignore rules, and alignment with Aspire/Compose injection. Preserve completed backend configuration work.
+Make the remaining scope explicit: same-origin `/api` browser routing, an optional server-only `API_BASE_URL` for local proxying, fail-fast validation of server-only overrides, examples, Git ignore rules, and alignment with Aspire/Compose routing. Preserve completed backend configuration work.
 
 - [ ] **Step 4: Create a 2-point typed API contract story**
 
@@ -315,13 +315,13 @@ The PR must summarize product repositioning, architecture decisions, agent workf
 
 Use one read-only reviewer for architecture/security and one for backlog/acceptance-criteria consistency. Wait for both and resolve all Critical and Important findings.
 
-- [ ] **Step 5: Verify CI and merge**
+- [ ] **Step 5: Verify gates and hand off to the owner**
 
-Fetch the latest head SHA, verify all required checks, and squash-merge using that exact expected SHA.
+Fetch the latest head SHA and verify all required checks, acceptance criteria, reviews, and actionable comment threads. Keep the PR unassigned while any gate remains pending. When every gate passes, assign it to the repository owner and post a concise handoff with the final SHA and evidence. Agents must not approve, enable auto-merge, or merge the PR.
 
-- [ ] **Step 6: Clean merged branches**
+- [ ] **Step 6: Clean merged branches only after owner merge**
 
-After merge verification, delete `planning/cross-border-roadmap` and `sprint-0/foundation` only. Do not delete or retarget `main` or `develop`.
+After the owner confirms the merge, verify it reached `develop`. Delete `planning/cross-border-roadmap` and `sprint-0/foundation` only when the owner explicitly authorizes cleanup; otherwise report them as cleanup candidates. Do not delete or retarget `main` or `develop`.
 
 - [ ] **Step 7: Final audit**
 

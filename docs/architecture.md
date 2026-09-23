@@ -179,11 +179,9 @@ Backend settings use ASP.NET Core hierarchical keys:
 - `MongoDb:ConnectionString`
 - `MongoDb:DatabaseName`
 
-Browser-visible frontend settings use Next.js public variables:
+The browser uses the same-origin relative `/api` path, which Aspire, Compose, or the deployment Gateway routes to the API. No environment-specific API origin is exposed through a `NEXT_PUBLIC_` variable. A Next.js server-side proxy may optionally read `API_BASE_URL` at runtime for local upstream routing.
 
-- `NEXT_PUBLIC_API_BASE_URL`
-
-Required configuration must be validated at startup. Secrets must not be shipped to the browser or committed to Git. See [configuration.md](configuration.md).
+Required server configuration must be validated at startup. Secrets and server-only values must not be shipped to the browser or committed to Git. See [configuration.md](configuration.md).
 
 ## Security baseline
 

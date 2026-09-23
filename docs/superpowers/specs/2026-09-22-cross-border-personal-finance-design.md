@@ -140,7 +140,7 @@ Full self-hosted observability is an optional Compose profile. It must not be re
 
 The ASP.NET Core OpenAPI document is the source of truth for HTTP contracts. Generate a typed TypeScript client and fail CI when committed generated output is stale or a breaking contract is introduced without an intentional update.
 
-Frontend features access the backend only through the shared API client. UI components must not issue ad hoc endpoint requests.
+Frontend features access the backend only through the shared API client. UI components must not issue ad hoc endpoint requests. Browser requests use the same-origin relative `/api` path; the local orchestrator or deployment Gateway routes `/api` to the ASP.NET Core service. Do not bake environment-specific API origins into `NEXT_PUBLIC_` variables. If a Next.js server-side proxy needs a local upstream override, read the server-only `API_BASE_URL` at runtime.
 
 ## Security and privacy
 
@@ -394,7 +394,7 @@ Run agents in waves with no more than three subagents alongside the primary orch
 2. integration wave: documentation writer and platform engineer after interfaces stabilize
 3. control and review wave: backlog maintainer and read-only reviewer after integration
 
-Parallel writers must use isolated worktrees or non-overlapping file ownership. Only the primary orchestrator integrates shared contracts. Review agents remain read-only. GitHub merge operations require an unchanged expected head SHA, green required CI, satisfied acceptance criteria, and no unresolved Critical or Important findings.
+Parallel writers must use isolated worktrees or non-overlapping file ownership. Only the primary orchestrator integrates shared contracts. Review agents remain read-only. Agents keep ownership of PR preparation until the expected head SHA is unchanged, required CI is green, acceptance criteria are satisfied, and every actionable review thread is resolved with no Critical or Important finding remaining. Only then may the PR be assigned to the repository owner, who alone decides whether to approve and merge.
 
 Store durable repository-wide rules in root `AGENTS.md`, specialized rules in `backend/AGENTS.md`, `frontend/AGENTS.md`, and `deploy/AGENTS.md`, and role-specific Codex definitions in `.codex/agents/*.toml`. Keep permissions least-privileged. Live Kubernetes access begins read-only and is not required in Sprint 0.
 
