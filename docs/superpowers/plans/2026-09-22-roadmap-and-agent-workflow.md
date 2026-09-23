@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-09-22-cross-border-personal-finance-design.md`
 
+> **Reconciliation status (2026-09-23):** This document is the original execution proposal. During backlog refinement, story boundaries and estimates were consolidated while preserving the approved sprint capacities. The live GitHub issues and milestones are authoritative: Sprint 0–7 total 10/9/9/8/8/8/9/10 points; #16 is an unestimated, unmilestoned post-MVP MCP spike. The final committed mapping is recorded in issue #14 and the milestone backlog.
+
 ## Global Constraints
 
 - Two-week sprints have 8–10 story points of solo capacity.
@@ -244,9 +246,9 @@ Every user-owned story must explicitly require authenticated-user scoping and au
 - create Helm/Gateway/probes/scaling/rollback story: 2
 - create backup/restore, privacy deletion, accessibility/performance audit, and portfolio release story: 2
 
-- [ ] **Step 5: Create post-MVP spikes**
+- [ ] **Step 5: Create post-MVP spikes when an explicit trigger is approved**
 
-Keep #16 read-only MCP. Add separate PWA/offline, Expo/native, assisted categorization evaluation, and financial-institution aggregation spikes. Each must state its trigger, guardrails, deliverables, and exit criteria.
+#16 remains the sole recorded post-MVP MCP spike and is intentionally excluded from MVP capacity. PWA/offline, Expo/native, assisted categorization, and financial-institution aggregation remain candidate ideas rather than committed issues; create each only after its trigger, guardrails, deliverables, and exit criteria are approved.
 
 ### Task 6: Normalize GitHub planning metadata
 
