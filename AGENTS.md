@@ -42,5 +42,7 @@
 - Only the repository owner may approve or merge a pull request. Agents must never submit an approval, enable auto-merge, or merge on the owner's behalf.
 - Before presenting a pull request as ready for owner approval, inspect every review and inline comment. Fix relevant findings or document a technically supported rebuttal for irrelevant findings, reply in the original thread, and ensure no actionable conversation remains unresolved.
 - Re-fetch the pull request immediately before handoff. The expected head SHA must be unchanged, required CI must be green, acceptance criteria must be met, and no Critical or Important finding may remain.
-- Agents may prepare commits, request reviews, reply to comments, and report merge readiness; the final approval and merge action always belong to the owner.
+- Agents retain responsibility for the PR while any review, comment, check, acceptance criterion, or head-SHA verification remains pending. Do not assign the PR to the owner, request owner action, or describe it as ready during this phase.
+- Only after every gate passes, assign the PR to the owner and post a concise handoff containing the final head SHA, CI results, review disposition, and confirmation that all actionable threads are resolved.
+- Agents may prepare commits, request reviews, reply to comments, and report merge readiness; the final approval decision and merge action always belong to the owner.
 - Done means the implementation, tests, generated artifacts, configuration, and durable documentation agree and a fresh clone has no undocumented setup step.
