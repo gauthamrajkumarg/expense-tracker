@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Expense Tracker is a modular monolith for personal expense management. The first release prioritizes a simple deployment model, explicit module boundaries, and the ability to evolve without introducing distributed-system complexity.
+Expense Tracker is a modular monolith for privacy-first cross-border personal finance. The first release prioritizes a simple deployment model, explicit module boundaries, and the ability to evolve without introducing distributed-system complexity.
 
 ## System context
 
@@ -10,7 +10,7 @@ Expense Tracker is a modular monolith for personal expense management. The first
 Browser
   │ HTTPS / JSON
   ▼
-React + TypeScript SPA
+Next.js + TypeScript web application
   │ REST API
   ▼
 ASP.NET Core Web API
@@ -95,7 +95,7 @@ External system implementations.
 Responsibilities:
 
 - MongoDB collections, mappings, and repositories
-- token and password-hashing adapters
+- OIDC, exchange-rate, and telemetry adapters
 - clock or other platform integrations
 
 It may reference Application and Domain. API selects and registers its implementations.
@@ -113,7 +113,7 @@ Application bootstrap, providers, routing, layouts, and global styles.
 
 ### features
 
-Business capabilities grouped by domain, for example `auth`, `categories`, `transactions`, `dashboard`, `budgets`, and `exports`. A feature owns its screens, hooks, API calls, and feature-specific components.
+Business capabilities grouped by domain, for example `auth`, `categories`, `transactions`, `dashboard`, `budgets`, and `exports`. A feature owns its screens, hooks, generated-client use cases, and feature-specific components.
 
 ### components
 
@@ -143,7 +143,7 @@ API ───────► Application ───────► Domain
 - Application depends only on Domain abstractions and models.
 - Infrastructure implements contracts defined by Application.
 - API is the composition root.
-- Frontend features access the backend through a shared HTTP client; components do not call endpoints directly.
+- Frontend features access the backend only through the generated shared TypeScript client; components do not call endpoints directly.
 - No client input or token claim is trusted without server-side validation.
 
 ## API conventions
@@ -179,15 +179,13 @@ Backend settings use ASP.NET Core hierarchical keys:
 - `MongoDb:ConnectionString`
 - `MongoDb:DatabaseName`
 
-Frontend settings use Vite variables:
+The browser uses the same-origin relative `/api` path, which Aspire, Compose, or the deployment Gateway routes to the API. No environment-specific API origin is exposed through a `NEXT_PUBLIC_` variable. A Next.js server-side proxy may optionally read `API_BASE_URL` at runtime for local upstream routing.
 
-- `VITE_API_BASE_URL`
-
-Required configuration must be validated at startup. Secrets must not be shipped to the browser or committed to Git. See [configuration.md](configuration.md).
+Required server configuration must be validated at startup. Secrets and server-only values must not be shipped to the browser or committed to Git. See [configuration.md](configuration.md).
 
 ## Security baseline
 
-- hash passwords using a current adaptive password-hashing algorithm
+- delegate credentials and identity lifecycle to the approved OIDC provider; do not store passwords or issue custom identity tokens
 - never log credentials, authentication tokens, or connection strings
 - enforce authorization on every user-owned resource
 - validate request bodies and route/query parameters

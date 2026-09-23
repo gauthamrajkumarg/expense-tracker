@@ -3,6 +3,13 @@ minimum_pre_commit_version: "3.7.0"
 repos:
   - repo: local
     hooks:
+      - id: agent-configuration
+        name: Codex agent configuration
+        entry: python scripts/validate_agent_configuration.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: dotnet-format
         name: .NET format
         entry: dotnet format backend/ExpenseTracker.sln whitespace --verify-no-changes --no-restore

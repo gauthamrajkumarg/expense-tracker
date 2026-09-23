@@ -1,6 +1,6 @@
 # Expense Tracker
 
-A modern, user-friendly expense tracking application.
+A privacy-first cross-border personal-finance application for freelancers and remote workers.
 
 ## Sprint 0 status
 
@@ -11,7 +11,7 @@ Sprint 0 is underway. Its goal is to produce a working full-stack skeleton where
 ```text
 .
 ├── backend/    # ASP.NET Core Web API and supporting projects
-├── frontend/   # React, TypeScript, and Tailwind CSS client
+├── frontend/   # Next.js, TypeScript, and Tailwind CSS web application
 ├── docs/       # Architecture and project documentation
 └── .github/    # GitHub repository configuration
 ```
@@ -44,25 +44,27 @@ The required settings are:
 
 - `MongoDb:ConnectionString`: MongoDB connection string used by the backend
 - `MongoDb:DatabaseName`: MongoDB database used by the backend
-- `VITE_API_BASE_URL`: absolute backend URL used by the frontend
+- Browser API path: the frontend always calls the same-origin relative `/api` path; Aspire, Compose, or the deployment gateway supplies environment-specific routing
+- `API_BASE_URL` (optional): server-only local upstream override for a Next.js proxy; never expose it with a `NEXT_PUBLIC_` prefix
 
-Local configuration files are ignored by Git. Only the `appsettings.Local.example.json` and `.env.example` templates should be committed. Deployment environment variables use `MongoDb__ConnectionString` and `MongoDb__DatabaseName` and override the local JSON file. See [docs/configuration.md](docs/configuration.md) for the configuration contract and validation rules.
+Local configuration files are ignored by Git. Only the `appsettings.Local.example.json` and `.env.example` templates should be committed. Browser builds contain no environment-specific API origin, so one web image can be promoted unchanged between environments. Deployment environment variables use `MongoDb__ConnectionString` and `MongoDb__DatabaseName` and override the local JSON file. See [docs/configuration.md](docs/configuration.md) for the configuration contract and validation rules.
 
 ## Tech stack
 
 - Backend: .NET Core Web API
 - Database: MongoDB
-- Frontend: React + TypeScript
+- Frontend: Next.js + TypeScript
 - Styling: Tailwind CSS
 - Project management: GitHub Projects (Agile)
 
-## MVP 1 goals
+## MVP goals
 
-- User authentication
-- Expense and category management
-- Monthly dashboard with charts
-- Budget tracking
-- CSV export
+- OIDC authentication with strict cross-user isolation
+- Account-linked income and expense tracking
+- Historical exchange-rate normalization with conversion provenance
+- Safe statement import, explainable organization, and recurring-cost review
+- Cash-flow, budget, and runway insights
+- Privacy controls and a production-ready portfolio release
 
 ## Agile process
 
