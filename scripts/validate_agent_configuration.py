@@ -112,6 +112,16 @@ def validate() -> list[str]:
                 )
             if "github state" not in normalized:
                 errors.append(f"{role} must explicitly protect GitHub state")
+            owner_only_terms = ("approval", "auto-merge", "merging", "never permitted", "repository owner")
+            missing_owner_only_terms = [
+                term for term in owner_only_terms if term not in normalized
+            ]
+            if missing_owner_only_terms:
+                errors.append(
+                    f"{role} must unconditionally reserve approval, auto-merge, and merging "
+                    "for the repository owner; missing terms: "
+                    + ", ".join(missing_owner_only_terms)
+                )
 
     return errors
 
