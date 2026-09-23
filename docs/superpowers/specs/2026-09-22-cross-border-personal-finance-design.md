@@ -1,7 +1,7 @@
 # Cross-Border Personal Finance Product Design
 
 **Date:** 2026-09-22  
-**Status:** Proposed for backlog implementation  
+**Status:** Accepted  
 **Cadence:** Two-week sprints with 8–10 story points of solo capacity
 
 ## Product vision
