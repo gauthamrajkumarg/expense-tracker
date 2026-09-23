@@ -37,7 +37,10 @@
 - Verify formatting, linting, types, tests, builds, generated contracts, and security checks relevant to the change.
 - Review for consequential correctness, security, privacy, architecture, and missing-test risks; avoid style-only churn.
 
-## Merge and completion gates
+## Pull request ownership and merge gates
 
-- Merge only when the expected head SHA is unchanged, required CI is green, acceptance criteria are met, and no Critical or Important review finding remains.
+- Only the repository owner may approve or merge a pull request. Agents must never submit an approval, enable auto-merge, or merge on the owner's behalf.
+- Before presenting a pull request as ready for owner approval, inspect every review and inline comment. Fix relevant findings or document a technically supported rebuttal for irrelevant findings, reply in the original thread, and ensure no actionable conversation remains unresolved.
+- Re-fetch the pull request immediately before handoff. The expected head SHA must be unchanged, required CI must be green, acceptance criteria must be met, and no Critical or Important finding may remain.
+- Agents may prepare commits, request reviews, reply to comments, and report merge readiness; the final approval and merge action always belong to the owner.
 - Done means the implementation, tests, generated artifacts, configuration, and durable documentation agree and a fresh clone has no undocumented setup step.

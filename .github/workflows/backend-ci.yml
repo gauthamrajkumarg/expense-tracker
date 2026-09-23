@@ -6,6 +6,12 @@ on:
       - "backend/**"
       - ".pre-commit-config.yaml"
       - ".github/workflows/backend-ci.yml"
+      - ".codex/**"
+      - "AGENTS.md"
+      - "backend/AGENTS.md"
+      - "frontend/AGENTS.md"
+      - "deploy/AGENTS.md"
+      - "scripts/validate_agent_configuration.py"
   push:
     branches:
       - develop
@@ -14,11 +20,31 @@ on:
       - "backend/**"
       - ".pre-commit-config.yaml"
       - ".github/workflows/backend-ci.yml"
+      - ".codex/**"
+      - "AGENTS.md"
+      - "backend/AGENTS.md"
+      - "frontend/AGENTS.md"
+      - "deploy/AGENTS.md"
+      - "scripts/validate_agent_configuration.py"
 
 permissions:
   contents: read
 
 jobs:
+  agent-configuration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate Codex agent configuration
+        run: python scripts/validate_agent_configuration.py
+
   quality:
     runs-on: ubuntu-latest
     defaults:
