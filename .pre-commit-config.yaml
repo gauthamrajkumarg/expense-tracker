@@ -3,6 +3,12 @@ minimum_pre_commit_version: "3.7.0"
 repos:
   - repo: local
     hooks:
+      - { id: frontend-format, name: frontend format check, entry: "npm --prefix frontend run format:check", language: system, files: "^frontend/", pass_filenames: false }
+      - { id: frontend-lint, name: frontend lint, entry: "npm --prefix frontend run lint", language: system, files: "^frontend/", pass_filenames: false }
+      - { id: frontend-typecheck, name: frontend typecheck, entry: "npm --prefix frontend run typecheck", language: system, files: "^frontend/", pass_filenames: false }
+      - { id: frontend-test, name: frontend tests, entry: "npm --prefix frontend test", language: system, files: "^frontend/", pass_filenames: false }
+  - repo: local
+    hooks:
       - id: agent-configuration
         name: Codex agent configuration
         entry: python scripts/validate_agent_configuration.py
@@ -37,3 +43,4 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+

@@ -1,0 +1,1 @@
+export const THEME_INIT_SCRIPT = `(()=>{try{const saved=localStorage.getItem("expense-tracker-theme");const dark=saved==="dark"||(saved!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.remove("light","dark");document.documentElement.classList.add(dark?"dark":"light")}catch{}})();`;

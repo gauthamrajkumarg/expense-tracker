@@ -21,7 +21,7 @@ Sprint 0 is underway. Its goal is to produce a working full-stack skeleton where
 Install these tools before starting local development:
 
 - .NET SDK (version will be pinned during backend setup)
-- Node.js and npm (version will be pinned during frontend setup)
+- Node.js 24.21.0 and npm 11.20.0 (enforced by the frontend workspace)
 - Docker Desktop with Docker Compose
 
 ## Local configuration

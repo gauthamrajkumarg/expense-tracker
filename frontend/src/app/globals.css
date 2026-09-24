@@ -1,0 +1,102 @@
+@import "tailwindcss";
+:root {
+  --background: oklch(0.98 0.008 165);
+  --foreground: oklch(0.22 0.03 175);
+  --card: oklch(1 0 0);
+  --muted: oklch(0.94 0.018 165);
+  --muted-foreground: oklch(0.48 0.025 175);
+  --border: oklch(0.88 0.018 165);
+  --primary: oklch(0.46 0.13 168);
+  --primary-foreground: oklch(0.99 0 0);
+  --accent: oklch(0.9 0.06 190);
+  --accent-foreground: oklch(0.25 0.05 180);
+  --positive: oklch(0.45 0.13 150);
+  --negative: oklch(0.5 0.17 25);
+  --warning: oklch(0.6 0.14 80);
+  --destructive: oklch(0.52 0.2 25);
+  --destructive-foreground: oklch(0.99 0 0);
+  --ring: oklch(0.56 0.15 168);
+}
+.dark {
+  --background: oklch(0.17 0.02 175);
+  --foreground: oklch(0.94 0.012 165);
+  --card: oklch(0.22 0.026 175);
+  --muted: oklch(0.28 0.025 175);
+  --muted-foreground: oklch(0.72 0.025 165);
+  --border: oklch(0.34 0.03 175);
+  --primary: oklch(0.7 0.14 160);
+  --primary-foreground: oklch(0.16 0.02 175);
+  --accent: oklch(0.34 0.08 190);
+  --accent-foreground: oklch(0.94 0.02 180);
+  --positive: oklch(0.72 0.15 150);
+  --negative: oklch(0.72 0.16 25);
+  --warning: oklch(0.76 0.14 80);
+  --destructive: oklch(0.68 0.19 25);
+  --destructive-foreground: oklch(0.16 0.02 175);
+  --ring: oklch(0.7 0.14 160);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) {
+    --background: oklch(0.17 0.02 175);
+    --foreground: oklch(0.94 0.012 165);
+    --card: oklch(0.22 0.026 175);
+    --muted: oklch(0.28 0.025 175);
+    --muted-foreground: oklch(0.72 0.025 165);
+    --border: oklch(0.34 0.03 175);
+    --primary: oklch(0.7 0.14 160);
+    --primary-foreground: oklch(0.16 0.02 175);
+    --accent: oklch(0.34 0.08 190);
+    --accent-foreground: oklch(0.94 0.02 180);
+    --positive: oklch(0.72 0.15 150);
+    --negative: oklch(0.72 0.16 25);
+    --warning: oklch(0.76 0.14 80);
+    --destructive: oklch(0.68 0.19 25);
+    --destructive-foreground: oklch(0.16 0.02 175);
+    --ring: oklch(0.7 0.14 160);
+  }
+}
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-warning: var(--warning);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+* {
+  border-color: var(--border);
+}
+html {
+  scroll-behavior: smooth;
+}
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+a {
+  text-underline-offset: 0.2em;
+}
+a:hover {
+  text-decoration: underline;
+}
+.financial-number {
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
