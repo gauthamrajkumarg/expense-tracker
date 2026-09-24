@@ -56,6 +56,30 @@ describe("ThemeProvider", () => {
     expect(document.documentElement).toHaveClass("light");
   });
 
+  it("tracks system color-scheme changes while using system mode", () => {
+    let onChange: (() => void) | undefined;
+    const mediaQuery = {
+      matches: false,
+      addEventListener: vi.fn(
+        (_event: string, listener: () => void) => (onChange = listener),
+      ),
+      removeEventListener: vi.fn(),
+    };
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue(mediaQuery));
+    render(
+      <ThemeProvider>
+        <ThemeToggle />
+      </ThemeProvider>,
+    );
+    expect(document.documentElement).toHaveClass("light");
+    mediaQuery.matches = true;
+    act(() => onChange?.());
+    expect(document.documentElement).toHaveClass("dark");
+    expect(
+      screen.getByRole("button", { name: "Use light theme" }),
+    ).toBeInTheDocument();
+  });
+
   it("falls back to light when matchMedia is unavailable", () => {
     render(
       <ThemeProvider>
