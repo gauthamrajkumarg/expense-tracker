@@ -42,4 +42,7 @@ Do not bypass the hook as a normal workflow. The same checks run in GitHub Actio
 
 ## Frontend
 
-Frontend lint, format, type-check, test, and build commands will be added to the same hook after the Next.js workspace and package scripts are introduced in Sprint 0 issue #3.
+Use Node.js 24.21.0 and npm 11.20.0. Install with `npm ci --prefix frontend`, start with `npm --prefix frontend run dev`, and run `format:check`, `lint`, `typecheck`, `test`, and `build` before opening a PR. Pre-commit runs the first four verification commands for frontend changes; CI also runs the production build.
+
+The component foundation uses selective repository-owned shadcn/Radix primitives and semantic Tailwind tokens. Storybook and charts are deferred until product requirements justify them.
+
