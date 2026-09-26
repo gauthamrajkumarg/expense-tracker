@@ -1,6 +1,5 @@
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Infrastructure;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,9 +9,9 @@ builder.Configuration
     .AddEnvironmentVariables()
     .AddCommandLine(args);
 
+builder.AddServiceDefaults();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddHealthChecks()
-    .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
     .AddCheck<MongoDbHealthCheck>(
         "mongodb",
         failureStatus: HealthStatus.Unhealthy,
@@ -32,11 +31,7 @@ app.MapGet("/", () => Results.Ok(new
     status = "running"
 }));
 
-app.MapHealthChecks("/health");
-app.MapHealthChecks("/alive", new HealthCheckOptions
-{
-    Predicate = check => check.Tags.Contains("live")
-});
+app.MapDefaultEndpoints();
 app.MapGet("/api/status", () => Results.Ok(new
 {
     service = "ExpenseTracker.Api",
