@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
@@ -67,7 +68,7 @@ public sealed class ServiceDefaultsTests
 
     [Theory]
     [InlineData(null, null, null, 512, 128, 2_000)]
-    [InlineData("768", "192", "3_250", 768, 192, 3_250)]
+    [InlineData("768", "192", "3250", 768, 192, 3_250)]
     public void TraceBatchSettingsUseBoundedDefaultsUnlessCallerOverrides(
         string? configuredQueue,
         string? configuredBatch,
@@ -154,8 +155,7 @@ public sealed class ServiceDefaultsTests
             "Production",
             new Dictionary<string, string?>
             {
-                ["MongoDb:ConnectionString"] = connectionString,
-                ["OTEL_EXPORTER_OTLP_ENDPOINT"] = null
+                ["MongoDb:ConnectionString"] = connectionString
             },
             spanProcessor,
             logProcessor);
@@ -203,28 +203,34 @@ public sealed class ServiceDefaultsTests
         CapturingProcessor? spanProcessor = null,
         CapturingLogProcessor? logProcessor = null) : WebApplicationFactory<Program>
     {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        protected override IHost CreateHost(IHostBuilder builder)
         {
-            builder.UseEnvironment(environment);
-            builder.ConfigureAppConfiguration((_, configuration) =>
+            builder.ConfigureHostConfiguration(configuration =>
             {
                 var values = new Dictionary<string, string?>
                 {
                     ["MongoDb:ConnectionString"] = "mongodb://localhost:27017",
-                    ["MongoDb:DatabaseName"] = "expense_tracker_test",
-                    ["OTEL_SERVICE_NAME"] = null,
-                    ["OTEL_EXPORTER_OTLP_ENDPOINT"] = null
+                    ["MongoDb:DatabaseName"] = "expense_tracker_test"
                 };
                 if (overrides is not null)
                 {
                     foreach (var entry in overrides)
                     {
-                        values[entry.Key] = entry.Value;
+                        if (entry.Value is not null)
+                        {
+                            values[entry.Key] = entry.Value;
+                        }
                     }
                 }
 
                 configuration.AddInMemoryCollection(values);
             });
+            return base.CreateHost(builder);
+        }
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment(environment);
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IDataStoreReadiness>();
