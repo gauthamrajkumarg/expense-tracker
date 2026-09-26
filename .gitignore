@@ -43,3 +43,7 @@ Thumbs.db
 
 # Docker/local data
 .mongo-data/
+
+# Agent execution scratch
+.superpowers/
+

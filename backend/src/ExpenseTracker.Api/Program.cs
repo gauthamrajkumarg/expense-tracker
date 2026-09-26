@@ -1,4 +1,7 @@
+using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Infrastructure;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -7,18 +10,13 @@ builder.Configuration
     .AddEnvironmentVariables()
     .AddCommandLine(args);
 
-builder.Services
-    .AddOptions<MongoDbOptions>()
-    .Bind(builder.Configuration.GetRequiredSection(MongoDbOptions.SectionName))
-    .Validate(
-        options => !string.IsNullOrWhiteSpace(options.ConnectionString),
-        "MongoDb:ConnectionString is required.")
-    .Validate(
-        options => !string.IsNullOrWhiteSpace(options.DatabaseName),
-        "MongoDb:DatabaseName is required.")
-    .ValidateOnStart();
-
-builder.Services.AddHealthChecks();
+builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHealthChecks()
+    .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
+    .AddCheck<MongoDbHealthCheck>(
+        "mongodb",
+        failureStatus: HealthStatus.Unhealthy,
+        timeout: TimeSpan.FromSeconds(5));
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -35,9 +33,31 @@ app.MapGet("/", () => Results.Ok(new
 }));
 
 app.MapHealthChecks("/health");
+app.MapHealthChecks("/alive", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("live")
+});
+app.MapGet("/api/status", () => Results.Ok(new
+{
+    service = "ExpenseTracker.Api",
+    status = "running"
+}));
 
 app.Run();
 
 public partial class Program
 {
 }
+
+internal sealed class MongoDbHealthCheck(IDataStoreReadiness dataStore) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        return await dataStore.CheckAsync(cancellationToken)
+            ? HealthCheckResult.Healthy()
+            : HealthCheckResult.Unhealthy();
+    }
+}
+
