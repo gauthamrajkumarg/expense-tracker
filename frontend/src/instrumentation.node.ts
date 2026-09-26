@@ -204,4 +204,3 @@ export function installTelemetryShutdownHandlers(
     target.once(signal, handler);
   }
 }
-

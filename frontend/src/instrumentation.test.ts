@@ -193,4 +193,3 @@ describe("Node telemetry", () => {
     await expect(shutdown).resolves.toBeUndefined();
   });
 });
-

@@ -164,4 +164,3 @@ function isKnownMethod(method: string): method is ServerMethod {
 
 type ServerMethod =
   "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
-

@@ -92,4 +92,3 @@ export function logServerEvent(value: ServerEvent): void {
     attributes: safeEvent.attributes,
   });
 }
-

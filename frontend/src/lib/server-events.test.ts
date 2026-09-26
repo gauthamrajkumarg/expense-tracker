@@ -56,4 +56,3 @@ describe("normalizeServerEvent", () => {
     ).toBeUndefined();
   });
 });
-

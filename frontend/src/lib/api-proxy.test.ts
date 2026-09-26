@@ -187,4 +187,3 @@ describe("proxyApiRequest", () => {
     expect(cancelBody).toHaveBeenCalledOnce();
   });
 });
-

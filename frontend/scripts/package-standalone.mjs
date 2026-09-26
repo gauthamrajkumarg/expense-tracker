@@ -29,4 +29,3 @@ const entryPath = process.argv[1];
 if (entryPath && import.meta.url === pathToFileURL(resolve(entryPath)).href) {
   await packageStandalone();
 }
-

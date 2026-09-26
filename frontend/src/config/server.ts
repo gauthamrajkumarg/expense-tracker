@@ -35,4 +35,3 @@ export function readServerConfig(env: NodeJS.ProcessEnv): { apiBaseUrl: URL } {
 
   return { apiBaseUrl };
 }
-

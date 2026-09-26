@@ -8,4 +8,3 @@ export async function register(): Promise<void> {
   startTelemetry(process.env);
   installTelemetryShutdownHandlers();
 }
-
