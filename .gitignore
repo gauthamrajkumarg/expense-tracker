@@ -46,4 +46,5 @@ Thumbs.db
 
 # Agent execution scratch
 .superpowers/
+.tooling/
 
