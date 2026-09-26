@@ -43,6 +43,12 @@ public static class Extensions
 
         var serviceName = builder.Configuration["OTEL_SERVICE_NAME"]!;
         var useOtlp = !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+        if (useOtlp)
+        {
+            builder.Configuration["OTEL_BSP_MAX_QUEUE_SIZE"] ??= "512";
+            builder.Configuration["OTEL_BSP_MAX_EXPORT_BATCH_SIZE"] ??= "128";
+            builder.Configuration["OTEL_BSP_EXPORT_TIMEOUT"] ??= "2000";
+        }
 
         builder.Logging.AddOpenTelemetry(logging =>
         {
@@ -87,12 +93,7 @@ public static class Extensions
 
                 if (useOtlp)
                 {
-                    tracing.AddOtlpExporter((exporter, processor) =>
-                    {
-                        exporter.TimeoutMilliseconds = 2_000;
-                        processor.BatchExportProcessorOptions.MaxQueueSize = 512;
-                        processor.BatchExportProcessorOptions.MaxExportBatchSize = 128;
-                    });
+                    tracing.AddOtlpExporter(exporter => exporter.TimeoutMilliseconds = 2_000);
                 }
             });
 

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using OpenTelemetry;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Trace;
@@ -62,6 +63,41 @@ public sealed class ServiceDefaultsTests
         using var response = await client.GetAsync("/api/status");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null, null, null, 512, 128, 2_000)]
+    [InlineData("768", "192", "3_250", 768, 192, 3_250)]
+    public void TraceBatchSettingsUseBoundedDefaultsUnlessCallerOverrides(
+        string? configuredQueue,
+        string? configuredBatch,
+        string? configuredTimeout,
+        int expectedQueue,
+        int expectedBatch,
+        int expectedTimeout)
+    {
+        using var factory = new ServiceDefaultsFactory(
+            "Production",
+            new Dictionary<string, string?>
+            {
+                ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:1",
+                ["OTEL_BSP_MAX_QUEUE_SIZE"] = configuredQueue,
+                ["OTEL_BSP_MAX_EXPORT_BATCH_SIZE"] = configuredBatch,
+                ["OTEL_BSP_EXPORT_TIMEOUT"] = configuredTimeout
+            });
+        using var client = factory.CreateClient();
+
+        var configuration = factory.Services.GetRequiredService<IConfiguration>();
+        var options = factory.Services
+            .GetRequiredService<IOptionsMonitor<BatchExportActivityProcessorOptions>>()
+            .CurrentValue;
+
+        Assert.Equal(expectedQueue.ToString(), configuration["OTEL_BSP_MAX_QUEUE_SIZE"]);
+        Assert.Equal(expectedBatch.ToString(), configuration["OTEL_BSP_MAX_EXPORT_BATCH_SIZE"]);
+        Assert.Equal(expectedTimeout.ToString(), configuration["OTEL_BSP_EXPORT_TIMEOUT"]);
+        Assert.Equal(expectedQueue, options.MaxQueueSize);
+        Assert.Equal(expectedBatch, options.MaxExportBatchSize);
+        Assert.Equal(expectedTimeout, options.ExporterTimeoutMilliseconds);
     }
 
     [Fact]
