@@ -10,16 +10,16 @@ var mongodb = builder.AddMongoDB("mongodb", userName: mongoUser, password: mongo
     .WithDataVolume("mongodb-data");
 var database = mongodb.AddDatabase("expense-tracker-db", "expense_tracker");
 
+#pragma warning disable ASPIREPROBES001
 var api = builder.AddProject<Projects.ExpenseTracker_Api>("api")
     .WithHttpEndpoint(port: 5000, name: "http")
     .WithReferenceRelationship(database.Resource)
     .WithEnvironment("MongoDb__ConnectionString", database.Resource.ConnectionStringExpression)
     .WithEnvironment("MongoDb__DatabaseName", database.Resource.DatabaseName)
-#pragma warning disable ASPIREPROBES001
     .WithHttpProbe(ProbeType.Liveness, "/alive")
     .WithHttpProbe(ProbeType.Readiness, "/health")
-#pragma warning restore ASPIREPROBES001
     .WaitFor(mongodb);
+#pragma warning restore ASPIREPROBES001
 
 #pragma warning disable ASPIREJAVASCRIPT001
 builder.AddJavaScriptApp("web", "../../../frontend", "dev")
