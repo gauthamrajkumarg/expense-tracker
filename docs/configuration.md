@@ -2,6 +2,8 @@
 
 The backend supports an ignored local JSON file for development and environment variables for deployment. The Next.js frontend uses an ignored `.env.local` file. Deployed values should come from the target platform's secret/configuration system.
 
+For the primary Aspire workflow, store `Parameters:mongodb-username` and `Parameters:mongodb-password` in the AppHost's .NET user secrets (see the [local platform runbook](runbooks/local-platform.md)). AppHost injects the MongoDB connection and the web's server-only API URL. These development secrets stay outside the clone and must not be committed or placed in public frontend variables.
+
 ## Backend
 
 | Configuration key | Environment variable | Required | Example | Purpose |
@@ -39,6 +41,8 @@ cp frontend/.env.example frontend/.env.local
 ```
 
 Edit the copied files if your local ports or database settings differ. Both destinations are ignored by Git.
+
+For the Compose fallback, copy the root `.env.example` to an ignored `.env` and replace both `MONGO_ROOT_USERNAME` and `MONGO_ROOT_PASSWORD` sentinels. MongoDB refuses to start with the example values. Use URI-unreserved password characters until URL encoding is configured. Do not share `.env` or rendered Compose output, which can contain the authenticated connection string. Normal `docker compose down` preserves the named database volume; `docker compose down --volumes` is destructive and erases its data. See the runbook for the exact startup and stop commands.
 
 ## Deployment
 

@@ -4,6 +4,14 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "frontend/**"
+      - "compose.yaml"
+      - ".env.example"
+      - ".dockerignore"
+      - "deploy/**"
+      - "scripts/smoke_local_platform.py"
+      - "tests/platform/**"
+      - ".github/workflows/platform-ci.yml"
       - ".pre-commit-config.yaml"
       - ".github/workflows/backend-ci.yml"
       - ".codex/**"
@@ -18,6 +26,14 @@ on:
       - main
     paths:
       - "backend/**"
+      - "frontend/**"
+      - "compose.yaml"
+      - ".env.example"
+      - ".dockerignore"
+      - "deploy/**"
+      - "scripts/smoke_local_platform.py"
+      - "tests/platform/**"
+      - ".github/workflows/platform-ci.yml"
       - ".pre-commit-config.yaml"
       - ".github/workflows/backend-ci.yml"
       - ".codex/**"
@@ -45,8 +61,9 @@ jobs:
       - name: Validate Codex agent configuration
         run: python scripts/validate_agent_configuration.py
 
-  quality:
+  backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: backend

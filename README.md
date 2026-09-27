@@ -4,7 +4,7 @@ A privacy-first cross-border personal-finance application for freelancers and re
 
 ## Sprint 0 status
 
-Sprint 0 is underway. Its goal is to produce a working full-stack skeleton where the frontend, backend, and MongoDB run locally and are ready for MVP feature development.
+Sprint 0 provides a local full-stack skeleton: Next.js web, ASP.NET Core API, authenticated MongoDB, and OpenTelemetry. The Aspire AppHost is the primary development entry point; Docker Compose is a portable fallback.
 
 ## Repository layout
 
@@ -20,13 +20,25 @@ Sprint 0 is underway. Its goal is to produce a working full-stack skeleton where
 
 Install these tools before starting local development:
 
-- .NET SDK (version will be pinned during backend setup)
+- .NET 10 SDK pinned by `backend/global.json`
 - Node.js 24.21.0 and npm 11.20.0 (enforced by the frontend workspace)
 - Docker Desktop with Docker Compose
 
+## Start locally
+
+From a fresh clone, set the AppHost MongoDB credentials in .NET user secrets, then run:
+
+```bash
+dotnet user-secrets set "Parameters:mongodb-username" "local_user" --project backend/src/ExpenseTracker.AppHost
+dotnet user-secrets set "Parameters:mongodb-password" "choose-a-private-password" --project backend/src/ExpenseTracker.AppHost
+dotnet run --project backend/src/ExpenseTracker.AppHost --launch-profile http
+```
+
+Replace the example password with a private value. Open the Aspire dashboard URL printed in the terminal, then the web app at http://localhost:3000/. API readiness at http://localhost:5000/health proves MongoDB connectivity. Stop with Ctrl+C. See the [local platform runbook](docs/runbooks/local-platform.md) for health checks, troubleshooting, telemetry, and the Compose fallback.
+
 ## Local configuration
 
-Create local configuration files from the committed examples:
+For separately run API/web processes, create local configuration files from the committed examples. The Aspire AppHost supplies these connections for its managed processes:
 
 ```powershell
 Copy-Item backend/src/ExpenseTracker.Api/appsettings.Local.example.json backend/src/ExpenseTracker.Api/appsettings.Local.json

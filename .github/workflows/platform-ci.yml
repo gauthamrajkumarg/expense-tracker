@@ -1,0 +1,114 @@
+name: Platform CI
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "compose.yaml"
+      - ".env.example"
+      - ".dockerignore"
+      - "deploy/**"
+      - "scripts/smoke_local_platform.py"
+      - "tests/platform/**"
+      - "docs/runbooks/local-platform.md"
+      - ".github/workflows/backend-ci.yml"
+      - ".github/workflows/frontend-ci.yml"
+      - ".github/workflows/platform-ci.yml"
+  push:
+    branches:
+      - develop
+      - main
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "compose.yaml"
+      - ".env.example"
+      - ".dockerignore"
+      - "deploy/**"
+      - "scripts/smoke_local_platform.py"
+      - "tests/platform/**"
+      - "docs/runbooks/local-platform.md"
+      - ".github/workflows/backend-ci.yml"
+      - ".github/workflows/frontend-ci.yml"
+      - ".github/workflows/platform-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  platform-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check Compose rendering
+        run: docker compose --env-file .env.example config --quiet
+      - name: Check platform contracts and smoke runner
+        run: python -m unittest discover tests/platform -v
+
+  container-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -f backend/Dockerfile -t expense-tracker-api:ci .
+      - name: Build web image
+        run: docker build -f frontend/Dockerfile -t expense-tracker-web:ci .
+      - name: Verify non-root image users
+        shell: bash
+        run: |
+          for image in expense-tracker-api:ci expense-tracker-web:ci; do
+            uid="$(docker run --rm --entrypoint id "$image" -u)"
+            if ! [[ "$uid" =~ ^[0-9]+$ ]] || (( uid == 0 )); then
+              echo "$image must run with a non-root numeric UID" >&2
+              exit 1
+            fi
+          done
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [platform-contract, container-build]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create disposable Compose credentials
+        shell: bash
+        run: |
+          umask 077
+          printf 'MONGO_ROOT_USERNAME=ci_user\nMONGO_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+      - name: Run isolated Compose smoke
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-artifacts
+          python scripts/smoke_local_platform.py --project-name expense-tracker-ci --timeout-seconds 180 --remove-volumes 2>&1 | tee ci-artifacts/compose-smoke.log
+      - name: Capture Compose status on failure
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p ci-artifacts
+          docker compose --env-file .env.example --project-name expense-tracker-ci ps --format json > ci-artifacts/compose-status.json || true
+      - name: Upload bounded failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-smoke-failure
+          path: ci-artifacts/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Remove only the disposable Compose project and volume
+        if: always()
+        shell: bash
+        run: docker compose --env-file .env.example --project-name expense-tracker-ci down --remove-orphans --volumes
