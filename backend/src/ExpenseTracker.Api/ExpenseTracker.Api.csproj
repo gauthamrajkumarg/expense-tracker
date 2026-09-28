@@ -8,8 +8,10 @@
   <ItemGroup>
     <ProjectReference Include="..\ExpenseTracker.Application\ExpenseTracker.Application.csproj" />
     <ProjectReference Include="..\ExpenseTracker.Infrastructure\ExpenseTracker.Infrastructure.csproj" />
+    <ProjectReference Include="..\ExpenseTracker.ServiceDefaults\ExpenseTracker.ServiceDefaults.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Update="appsettings.Local*.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 </Project>
+

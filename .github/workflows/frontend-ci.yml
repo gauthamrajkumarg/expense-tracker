@@ -4,6 +4,35 @@ on:
     paths:
       [
         "frontend/**",
+        "backend/**",
+        "compose.yaml",
+        ".env.example",
+        ".dockerignore",
+        "deploy/**",
+        "scripts/smoke_local_platform.py",
+        "tests/platform/**",
+        ".github/workflows/platform-ci.yml",
+        ".github/workflows/frontend-ci.yml",
+        ".pre-commit-config.yaml",
+        "README.md",
+        "docs/development.md",
+        "docs/configuration.md",
+      ]
+  push:
+    branches:
+      - develop
+      - main
+    paths:
+      [
+        "frontend/**",
+        "backend/**",
+        "compose.yaml",
+        ".env.example",
+        ".dockerignore",
+        "deploy/**",
+        "scripts/smoke_local_platform.py",
+        "tests/platform/**",
+        ".github/workflows/platform-ci.yml",
         ".github/workflows/frontend-ci.yml",
         ".pre-commit-config.yaml",
         "README.md",
@@ -16,8 +45,9 @@ concurrency:
   group: frontend-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  verify:
+  frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
