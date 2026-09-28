@@ -4,6 +4,7 @@ import {
   readFile,
   readdir,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -181,6 +182,91 @@ describe("API contract generation", () => {
     }
   });
 
+  it("keeps private caller configuration out of both children and failure diagnostics", async () => {
+    const { paths } = await fixture();
+    const privateToken = "sensitive-token-123456789";
+    const privateOrigin = "https://internal.example/private-api";
+    const shortSecret = "z9q";
+    const priorToken = process.env.ExpenseTracker__ClientSecret;
+    const priorOrigin = process.env.API_BASE_URL;
+    const priorShortSecret = process.env.SHORT_TOKEN;
+    const priorHomeDrive = process.env.HOMEDRIVE;
+    const priorHomePath = process.env.HOMEPATH;
+    const priorProgramData = process.env.ProgramData;
+    const priorAllUsersProfile = process.env.ALLUSERSPROFILE;
+    const priorProgramFilesX86 = process.env["ProgramFiles(x86)"];
+    process.env.ExpenseTracker__ClientSecret = privateToken;
+    process.env.API_BASE_URL = privateOrigin;
+    process.env.SHORT_TOKEN = shortSecret;
+    process.env.HOMEDRIVE = "C:";
+    process.env.HOMEPATH = "\\Users\\test-user";
+    process.env.ProgramData = "C:\\ProgramData";
+    process.env.ALLUSERSPROFILE = "C:\\ProgramData";
+    process.env["ProgramFiles(x86)"] = "C:\\Program Files (x86)";
+    try {
+      const { calls, execute } = fakeCommands();
+      await runContractGeneration({ paths, execute });
+      for (const call of calls) {
+        expect(call.options.env).not.toHaveProperty(
+          "ExpenseTracker__ClientSecret",
+        );
+        expect(call.options.env).not.toHaveProperty("API_BASE_URL");
+        expect(call.options.env).not.toHaveProperty("SHORT_TOKEN");
+        expect(call.options.env.PATH).toBe(process.env.PATH);
+        expect(call.options.env.HOMEDRIVE).toBe("C:");
+        expect(call.options.env.HOMEPATH).toBe("\\Users\\test-user");
+        expect(
+          Object.entries(call.options.env).find(
+            ([name]) => name.toLowerCase() === "programdata",
+          )?.[1],
+        ).toBe("C:\\ProgramData");
+        expect(
+          Object.entries(call.options.env).find(
+            ([name]) => name.toLowerCase() === "allusersprofile",
+          )?.[1],
+        ).toBe("C:\\ProgramData");
+        expect(
+          Object.entries(call.options.env).find(
+            ([name]) => name.toLowerCase() === "programfiles(x86)",
+          )?.[1],
+        ).toBe("C:\\Program Files (x86)");
+      }
+      const failure = await main(["generate"], {
+        paths,
+        execute: async () => {
+          throw new Error(
+            `build failed: ${privateToken} ${privateOrigin} ${shortSecret} ${designTimeUri}`,
+          );
+        },
+      }).catch((error) => error);
+      expect(failure.message).toContain("dotnet build failed");
+      expect(failure.message).not.toContain(privateToken);
+      expect(failure.message).not.toContain(privateOrigin);
+      expect(failure.message).not.toContain(shortSecret);
+      expect(failure.message).not.toContain(designTimeUri);
+    } finally {
+      if (priorToken === undefined)
+        delete process.env.ExpenseTracker__ClientSecret;
+      else process.env.ExpenseTracker__ClientSecret = priorToken;
+      if (priorOrigin === undefined) delete process.env.API_BASE_URL;
+      else process.env.API_BASE_URL = priorOrigin;
+      if (priorShortSecret === undefined) delete process.env.SHORT_TOKEN;
+      else process.env.SHORT_TOKEN = priorShortSecret;
+      if (priorHomeDrive === undefined) delete process.env.HOMEDRIVE;
+      else process.env.HOMEDRIVE = priorHomeDrive;
+      if (priorHomePath === undefined) delete process.env.HOMEPATH;
+      else process.env.HOMEPATH = priorHomePath;
+      if (priorProgramData === undefined) delete process.env.ProgramData;
+      else process.env.ProgramData = priorProgramData;
+      if (priorAllUsersProfile === undefined)
+        delete process.env.ALLUSERSPROFILE;
+      else process.env.ALLUSERSPROFILE = priorAllUsersProfile;
+      if (priorProgramFilesX86 === undefined)
+        delete process.env["ProgramFiles(x86)"];
+      else process.env["ProgramFiles(x86)"] = priorProgramFilesX86;
+    }
+  });
+
   it("rejects absent or ambiguous OpenAPI documents and removes scratch output", async () => {
     for (const names of [[], ["ExpenseTracker.Api.json", "Extra.json"]]) {
       const { root, paths } = await fixture();
@@ -203,6 +289,29 @@ describe("API contract generation", () => {
       expect(await readFile(paths.targetFile, "utf8")).toBe("previous\n");
       expect(await readdir(root)).toEqual(["frontend"]);
       expect(await readdir(dirname(paths.targetFile))).toEqual(["schema.d.ts"]);
+    }
+  });
+
+  it("removes the actual temporary directory after success and both child failure stages", async () => {
+    for (const failAt of [undefined, "build", "typescript"]) {
+      const { root, paths } = await fixture();
+      const { execute } = fakeCommands({ failAt });
+      let temporaryRoot;
+      const makeTemporaryDirectory = async () => {
+        temporaryRoot = await mkdtemp(join(root, "scratch-"));
+        return temporaryRoot;
+      };
+      await runContractGeneration({
+        paths,
+        execute,
+        makeTemporaryDirectory,
+      }).catch((error) => {
+        if (!failAt) throw error;
+      });
+      expect(temporaryRoot).toBeTruthy();
+      await expect(stat(temporaryRoot)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
     }
   });
 
@@ -229,6 +338,28 @@ describe("API contract generation", () => {
     await main(["generate"], { paths, execute });
     expect(await readFile(paths.targetFile)).toEqual(first);
     expect(await readdir(dirname(paths.targetFile))).toEqual(["schema.d.ts"]);
+  });
+
+  it("formats generated declarations deterministically before comparison or promotion", async () => {
+    const { paths } = await fixture();
+    const { execute } = fakeCommands({
+      generated: "export interface paths{status:string}\n\n",
+    });
+    await main(["generate"], { paths, execute });
+    expect(await readFile(paths.targetFile, "utf8")).toBe(
+      "export interface paths {\n  status: string;\n}\n",
+    );
+    await expect(main(["check"], { paths, execute })).resolves.toBeUndefined();
+  });
+
+  it("identifies a formatting failure without replacing an existing target", async () => {
+    const { paths } = await fixture();
+    await writeFile(paths.targetFile, "previous\n");
+    const { execute } = fakeCommands({ generated: "export interface {" });
+    await expect(main(["generate"], { paths, execute })).rejects.toThrow(
+      /^generated-client formatting failed:/,
+    );
+    expect(await readFile(paths.targetFile, "utf8")).toBe("previous\n");
   });
 
   it("checks identical bytes and rejects missing or stale targets without mutation", async () => {
