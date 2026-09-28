@@ -85,6 +85,11 @@ class PlatformContractTests(unittest.TestCase):
         self.assertIn("4317", str(collector["ports"]))
         self.assertIn("4318", str(collector["ports"]))
 
+    def test_local_compose_exposes_development_openapi_without_changing_image_default(self) -> None:
+        self.assertEqual(self.raw["services"]["api"]["environment"].get("ASPNETCORE_ENVIRONMENT"), "Development")
+        dockerfile = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("ASPNETCORE_ENVIRONMENT=Production", dockerfile)
+
     def test_private_runtime_configuration_and_otlp(self) -> None:
         services = self.raw["services"]
         self.assertEqual(services["web"]["environment"]["API_BASE_URL"], "http://api:5000")

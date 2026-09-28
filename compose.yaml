@@ -21,6 +21,7 @@
       "build": {"context": ".", "dockerfile": "backend/Dockerfile"},
       "depends_on": {"mongodb": {"condition": "service_healthy"}},
       "environment": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
         "MongoDb__ConnectionString": "mongodb://${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in ignored .env}:${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in ignored .env}@mongodb:27017/?authSource=admin",
         "MongoDb__DatabaseName": "expense_tracker",
         "OTEL_SERVICE_NAME": "expense-tracker-api",

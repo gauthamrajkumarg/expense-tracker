@@ -8,6 +8,42 @@ import { describe, expect, it } from "vitest";
 import { packageStandalone } from "./package-standalone.mjs";
 
 describe("standalone packaging", () => {
+  it("rejects missing configuration before importing the packaged server", async () => {
+    const outputDirectory = await mkdtemp(join(tmpdir(), "standalone-config-"));
+    let child;
+    try {
+      await writeFile(
+        join(outputDirectory, "package.json"),
+        JSON.stringify({ type: "module" }),
+      );
+      await writeFile(
+        join(outputDirectory, "server.js"),
+        'console.log("server imported");',
+      );
+      await packageStandalone(outputDirectory);
+      const env = { ...process.env };
+      delete env.API_BASE_URL;
+      child = spawn(process.execPath, ["standalone-bootstrap.mjs"], {
+        cwd: outputDirectory,
+        env,
+      });
+      let output = "";
+      child.stdout.on("data", (data) => {
+        output += data;
+      });
+      child.stderr.on("data", (data) => {
+        output += data;
+      });
+      const code = await new Promise((resolve) => child.once("close", resolve));
+      expect(code).not.toBe(0);
+      expect(output).toContain("API_BASE_URL");
+      expect(output).not.toContain("server imported");
+    } finally {
+      if (child && child.exitCode === null) child.kill("SIGKILL");
+      await rm(outputDirectory, { recursive: true, force: true });
+    }
+  });
+
   it("runs the packaged start contract with manual signal mode before import and shutdown", async () => {
     const outputDirectory = await mkdtemp(join(tmpdir(), "standalone-only-"));
     const eventFile = join(outputDirectory, "events.log");
@@ -44,7 +80,11 @@ process.on("message", (message) => {
       const [runtime, ...args] = bundlePackage.scripts.start.split(/\s+/);
       child = spawn(runtime, args, {
         cwd: outputDirectory,
-        env: { ...process.env, STANDALONE_TEST_EVENTS: eventFile },
+        env: {
+          ...process.env,
+          API_BASE_URL: "http://api:5000",
+          STANDALONE_TEST_EVENTS: eventFile,
+        },
         stdio: ["ignore", "ignore", "ignore", "ipc"],
       });
 

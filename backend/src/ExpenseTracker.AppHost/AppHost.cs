@@ -12,6 +12,7 @@ var database = mongodb.AddDatabase("expense-tracker-db", "expense_tracker");
 
 #pragma warning disable ASPIREPROBES001
 var api = builder.AddProject<Projects.ExpenseTracker_Api>("api")
+    .WithEnvironment("OTEL_SERVICE_NAME", "expense-tracker-api")
     .WithHttpEndpoint(port: 5000, name: "http")
     .WithReferenceRelationship(database.Resource)
     .WithEnvironment("MongoDb__ConnectionString", database.Resource.ConnectionStringExpression)
@@ -27,6 +28,7 @@ builder.AddJavaScriptApp("web", "../../../frontend", "dev")
     .WithHttpEndpoint(port: 3000, env: "PORT")
     .WithExternalHttpEndpoints()
     .WithOtlpExporter(OtlpProtocol.HttpJson)
+    .WithEnvironment("OTEL_SERVICE_NAME", "expense-tracker-web")
     .WithReferenceRelationship(api.Resource)
     .WithEnvironment("API_BASE_URL", api.GetEndpoint("http"))
     .WithHttpHealthCheck("/")

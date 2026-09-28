@@ -20,6 +20,10 @@ export async function packageStandalone(
     bootstrapSourcePath,
     resolve(standaloneDirectory, "standalone-bootstrap.mjs"),
   );
+  await copyFile(
+    resolve(frontendDirectory, "server-config.mjs"),
+    resolve(standaloneDirectory, "server-config.mjs"),
+  );
   packageJson.scripts ??= {};
   packageJson.scripts.start = "node standalone-bootstrap.mjs";
   await writeFile(packagePath, `${JSON.stringify(packageJson, null, 2)}\n`);

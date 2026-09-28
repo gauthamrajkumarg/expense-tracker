@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  PHASE_DEVELOPMENT_SERVER,
+  PHASE_PRODUCTION_BUILD,
+} from "next/constants";
 
-import nextConfig from "../../next.config";
+import createNextConfig from "../../next.config";
 import { readServerConfig } from "./server";
 
 afterEach(() => {
@@ -42,12 +46,22 @@ describe("readServerConfig", () => {
 });
 
 describe("Next configuration", () => {
+  it("rejects missing API configuration in development without requiring it for builds", () => {
+    vi.stubEnv("API_BASE_URL", undefined);
+    expect(() => createNextConfig(PHASE_DEVELOPMENT_SERVER)).toThrow(
+      /API_BASE_URL/,
+    );
+    expect(() => createNextConfig(PHASE_PRODUCTION_BUILD)).not.toThrow();
+  });
+
   it("uses standalone output without freezing runtime API configuration", () => {
+    const nextConfig = createNextConfig(PHASE_PRODUCTION_BUILD);
     expect(nextConfig.output).toBe("standalone");
     expect(nextConfig.rewrites).toBeUndefined();
   });
 
   it("does not serialize server API configuration into public environment configuration", () => {
+    const nextConfig = createNextConfig(PHASE_PRODUCTION_BUILD);
     expect(JSON.stringify(nextConfig)).not.toContain("API_BASE_URL");
     expect(
       Object.keys(nextConfig.env ?? {}).filter((key) =>

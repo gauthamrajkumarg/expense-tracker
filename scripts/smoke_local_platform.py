@@ -25,6 +25,7 @@ CHECKS = (
     ("web root", "http://127.0.0.1:3000/"),
     ("API liveness", "http://127.0.0.1:5000/alive"),
     ("API readiness", "http://127.0.0.1:5000/health"),
+    ("API OpenAPI", "http://127.0.0.1:5000/openapi/v1.json"),
     ("direct API status", "http://127.0.0.1:5000/api/status"),
     ("web API proxy", "http://127.0.0.1:3000/api/status"),
 )

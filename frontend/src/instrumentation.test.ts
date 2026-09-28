@@ -29,10 +29,23 @@ describe("register", () => {
 
   it("starts the Node runtime without Collector configuration", async () => {
     vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    vi.stubEnv("API_BASE_URL", "http://api:5000");
     vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "");
 
     await expect(register()).resolves.toBeUndefined();
   });
+
+  it.each([undefined, "", " ", "http://user:private-password@api:5000"])(
+    "rejects missing or unsafe API configuration before Node startup: %s",
+    async (value) => {
+      vi.stubEnv("NEXT_RUNTIME", "nodejs");
+      vi.stubEnv("API_BASE_URL", value);
+      vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "");
+
+      await expect(register()).rejects.toThrow(/API_BASE_URL/);
+      await expect(register()).rejects.not.toThrow(/private-password/);
+    },
+  );
 });
 
 describe("Node telemetry", () => {

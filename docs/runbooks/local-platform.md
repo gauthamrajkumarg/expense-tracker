@@ -31,6 +31,7 @@ Open the Aspire dashboard URL printed by the AppHost. It may include a local acc
 | API liveness | http://localhost:5000/alive | API process responds, even if MongoDB is unavailable |
 | API readiness | http://localhost:5000/health | API can authenticate and ping MongoDB |
 | API status | http://localhost:5000/api/status | API route responds; it does not by itself prove MongoDB connectivity |
+| API OpenAPI | http://localhost:5000/openapi/v1.json | Authoritative development HTTP contract |
 | Web API proxy | http://localhost:3000/api/status | Same-origin web routing reaches the API |
 
 To prove the API-to-Mongo path, request `/health` and expect HTTP 200, then compare the direct and proxied `/api/status` responses. A failed `/health` with a healthy `/alive` points to MongoDB connectivity or authentication. Use the dashboard to inspect service state and traces; the application continues running if telemetry export is unavailable.
@@ -59,6 +60,8 @@ Compose publishes these ports:
 | `otel-collector` | 127.0.0.1:4318 | Local OTLP HTTP receiver |
 
 The `mongodb-data` named volume persists database contents. MongoDB must pass its authenticated health check before API starts; API readiness must pass before web starts. The `otel-collector` is independent and non-blocking for app startup.
+
+Compose explicitly runs the API in `Development` so the direct `/openapi/v1.json` endpoint is available, matching Aspire. The reusable API image still defaults to `Production`; use this Compose file only for local development.
 
 Check health and routing with `curl -fsS http://localhost:5000/alive`, `curl -fsS http://localhost:5000/health`, `curl -fsS http://localhost:5000/api/status`, and `curl -fsS http://localhost:3000/api/status`. Inspect bounded logs with:
 

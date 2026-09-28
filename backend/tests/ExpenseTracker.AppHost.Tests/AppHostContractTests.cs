@@ -88,6 +88,8 @@ public sealed class AppHostContractTests
         var apiEnvironment = await ReadEnvironmentAsync(api);
         var webEnvironment = await ReadEnvironmentAsync(web);
 
+        Assert.Equal("expense-tracker-api", apiEnvironment["OTEL_SERVICE_NAME"]);
+        Assert.Equal("expense-tracker-web", webEnvironment["OTEL_SERVICE_NAME"]);
         Assert.Contains("MongoDb__ConnectionString", apiEnvironment.Keys);
         Assert.Contains("MongoDb__DatabaseName", apiEnvironment.Keys);
         Assert.Equal("expense_tracker", apiEnvironment["MongoDb__DatabaseName"]);
