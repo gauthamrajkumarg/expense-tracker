@@ -1,3 +1,4 @@
+using ExpenseTracker.Api.Contracts;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Infrastructure;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -32,11 +33,9 @@ app.MapGet("/", () => Results.Ok(new
 }));
 
 app.MapDefaultEndpoints();
-app.MapGet("/api/status", () => Results.Ok(new
-{
-    service = "ExpenseTracker.Api",
-    status = "running"
-}));
+app.MapGet("/api/status", () => TypedResults.Ok(new ApiStatusResponse("ExpenseTracker.Api", "running")))
+    .WithName("GetApiStatus")
+    .Produces<ApiStatusResponse>(StatusCodes.Status200OK, "application/json");
 
 app.Run();
 
