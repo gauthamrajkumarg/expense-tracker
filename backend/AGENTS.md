@@ -6,4 +6,4 @@
 - Model money with decimal-safe values and explicit ISO 4217 currency codes. Preserve original and normalized amounts plus rate source and effective time.
 - Derive user identity from the authenticated principal. Scope every user-owned query and mutation by that identity and cover cross-user denial in tests.
 - Keep MongoDB, identity, exchange-rate, telemetry, and other external integrations behind Application interfaces. Validate options at startup; never commit secrets or log financial content.
-- Work test-first. Run `dotnet format --verify-no-changes`, `dotnet build backend/ExpenseTracker.sln`, and `dotnet test backend/ExpenseTracker.sln` when the solution supports them; report any narrower command and why.
+- Work test-first. From `backend/`, run `dotnet format ExpenseTracker.sln --verify-no-changes`, `dotnet build ExpenseTracker.sln`, and `dotnet test ExpenseTracker.sln` when the solution supports them; report any narrower command and why. Running .NET commands there selects `backend/global.json`.

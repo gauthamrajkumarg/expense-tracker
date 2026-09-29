@@ -50,7 +50,7 @@ Add `OpenApiContractTests` using the existing `TestApiFactory`. Assert that `GET
 
 - [ ] **Step 2: Run the focused test and verify it fails**
 
-Run: `dotnet test backend/tests/ExpenseTracker.IntegrationTests/ExpenseTracker.IntegrationTests.csproj --filter FullyQualifiedName~OpenApiContractTests`
+Run from `backend/`: `dotnet test tests/ExpenseTracker.IntegrationTests/ExpenseTracker.IntegrationTests.csproj --filter FullyQualifiedName~OpenApiContractTests`
 
 Expected: FAIL because the current anonymous status response does not expose the explicit named schema required by the assertions.
 
@@ -64,13 +64,13 @@ Add `Microsoft.Extensions.ApiDescription.Server` 10.0.12 with `PrivateAssets=all
 
 - [ ] **Step 5: Run backend verification**
 
-Run:
+Run from `backend/` so `global.json` selects the pinned SDK:
 
 ```text
-dotnet format backend/ExpenseTracker.sln whitespace --verify-no-changes
-dotnet format backend/ExpenseTracker.sln analyzers --verify-no-changes
-dotnet build backend/ExpenseTracker.sln --configuration Release
-dotnet test backend/ExpenseTracker.sln --configuration Release --no-build
+dotnet format ExpenseTracker.sln whitespace --verify-no-changes
+dotnet format ExpenseTracker.sln analyzers --verify-no-changes
+dotnet build ExpenseTracker.sln --configuration Release
+dotnet test ExpenseTracker.sln --configuration Release --no-build
 ```
 
 Expected: all commands PASS and an ordinary build creates no file under `frontend/src/lib/api/generated`.
@@ -100,7 +100,7 @@ Commit: `feat(api): expose deterministic OpenAPI status contract`
 Using Vitest, cover:
 
 - path resolution from the repository root and `frontend/`;
-- exact `dotnet build` arguments, including the API project, Release configuration, `OpenApiGenerateDocumentsOnBuild=true`, and a temporary `OpenApiDocumentsDirectory`;
+- exact `dotnet build` arguments and `backend/` child working directory (which selects `backend/global.json`), including the API project, Release configuration, `OpenApiGenerateDocumentsOnBuild=true`, and a temporary `OpenApiDocumentsDirectory`;
 - safe design-time `MongoDb__ConnectionString` and `MongoDb__DatabaseName` passed only to the child process;
 - exactly one expected JSON document selected;
 - generator failure preserving an existing target;
@@ -304,13 +304,15 @@ Correct the approved design and this plan to specify `baseUrl: ""`: generated pa
 
 - [ ] **Step 5: Run complete verification**
 
-Run:
+Run the .NET commands from `backend/` to select its `global.json`, then return to the repository root for npm and Python:
 
 ```text
-dotnet format backend/ExpenseTracker.sln whitespace --verify-no-changes
-dotnet format backend/ExpenseTracker.sln analyzers --verify-no-changes
-dotnet build backend/ExpenseTracker.sln --configuration Release
-dotnet test backend/ExpenseTracker.sln --configuration Release --no-build
+cd backend
+dotnet format ExpenseTracker.sln whitespace --verify-no-changes
+dotnet format ExpenseTracker.sln analyzers --verify-no-changes
+dotnet build ExpenseTracker.sln --configuration Release
+dotnet test ExpenseTracker.sln --configuration Release --no-build
+cd ..
 npm --prefix frontend run api:check
 npm --prefix frontend run format:check
 npm --prefix frontend run lint

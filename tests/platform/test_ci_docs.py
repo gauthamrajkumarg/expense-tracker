@@ -57,7 +57,7 @@ class PlatformCiDocsTests(unittest.TestCase):
             r"(?s)actions/setup-dotnet@v4.*?global-json-file: backend/global\.json",
         )
         commands = (
-            "dotnet restore backend/src/ExpenseTracker.Api/ExpenseTracker.Api.csproj",
+            "dotnet restore src/ExpenseTracker.Api/ExpenseTracker.Api.csproj",
             "npm --prefix frontend ci",
             "npm --prefix frontend run api:check",
             "npm --prefix frontend run lint",
@@ -71,6 +71,10 @@ class PlatformCiDocsTests(unittest.TestCase):
             sorted(workflow.index(command) for command in commands),
         )
         self.assertIn("id: api_contract", workflow)
+        self.assertRegex(
+            workflow,
+            r"(?m)^      - run: dotnet restore src/ExpenseTracker\.Api/ExpenseTracker\.Api\.csproj\n        working-directory: backend$",
+        )
         self.assertIn("if: failure() && steps.api_contract.outcome == 'failure'", workflow)
         self.assertIn("git diff -- frontend/src/lib/api/generated/schema.d.ts", workflow)
         self.assertIn("timeout-minutes: 20", workflow)
@@ -122,6 +126,11 @@ class PlatformCiDocsTests(unittest.TestCase):
                 self.assertIn("frontend/src/lib/api/generated/schema.d.ts", document)
 
         self.assertIn("npm --prefix frontend ci", development)
+        self.assertIn(
+            "cd backend\ndotnet restore src/ExpenseTracker.Api/ExpenseTracker.Api.csproj",
+            development,
+        )
+        self.assertNotRegex(development, r"(?m)^dotnet (?:restore|build|format|test) backend/")
         self.assertIn("npm --prefix frontend run api:generate", development)
         self.assertIn("npm --prefix frontend run api:check", development)
         self.assertIn("npm run api:generate", frontend_readme)

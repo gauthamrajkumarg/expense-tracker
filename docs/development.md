@@ -10,7 +10,9 @@ Install Python 3.11 or newer, then install `pre-commit` and initialize the repos
 
 ```bash
 python -m pip install pre-commit
-dotnet restore backend/ExpenseTracker.sln
+cd backend
+dotnet restore ExpenseTracker.sln
+cd ..
 pre-commit install
 ```
 
@@ -37,7 +39,9 @@ pre-commit run --all-files
 To apply automatic .NET formatting before retrying:
 
 ```bash
-dotnet format backend/ExpenseTracker.sln
+cd backend
+dotnet format ExpenseTracker.sln
+cd ..
 ```
 
 Do not bypass the hook as a normal workflow. The same checks run in GitHub Actions, so skipped local checks will still block a pull request when they fail.
@@ -55,11 +59,15 @@ ASP.NET Core OpenAPI is the authoritative HTTP contract. The API project describ
 Use the pinned .NET 10 SDK from `backend/global.json`, Node.js 24.21.0, and npm 11.20.0. From a fresh clone, restore the API project and install frontend dependencies. Contract generation needs no running API, MongoDB, Docker, Aspire, private credential, or local `.env` file:
 
 ```bash
-dotnet restore backend/src/ExpenseTracker.Api/ExpenseTracker.Api.csproj
+cd backend
+dotnet restore src/ExpenseTracker.Api/ExpenseTracker.Api.csproj
+cd ..
 npm --prefix frontend ci
 npm --prefix frontend run api:generate
 npm --prefix frontend run api:check
 ```
+
+The generator resolves repository paths independently of where npm is launched, then starts its .NET child in `backend/` so the SDK selected by `backend/global.json` is used. The temporary OpenAPI output and committed TypeScript path are absolute, so this working-directory choice does not relocate them.
 
 When already inside `frontend/`, the equivalent contract commands are `npm run api:generate` and `npm run api:check`. `api:generate` builds the API's OpenAPI document in an OS temporary directory, derives TypeScript definitions with `openapi-typescript`, formats them, and atomically replaces the committed file only after all stages succeed. `api:check` independently regenerates in temporary space, compares bytes, and fails on missing or stale definitions without modifying the committed file.
 
@@ -91,9 +99,11 @@ CI provides the named backend, frontend, `platform-contract`, `container-build`,
 From the repository root, run the full local matrix when the tools are installed:
 
 ```bash
-dotnet format backend/ExpenseTracker.sln --verify-no-changes
-dotnet build backend/ExpenseTracker.sln
-dotnet test backend/ExpenseTracker.sln --no-build
+cd backend
+dotnet format ExpenseTracker.sln --verify-no-changes
+dotnet build ExpenseTracker.sln
+dotnet test ExpenseTracker.sln --no-build
+cd ..
 npm --prefix frontend run api:check
 npm --prefix frontend run format:check
 npm --prefix frontend run lint

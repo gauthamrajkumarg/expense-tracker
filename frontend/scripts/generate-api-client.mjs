@@ -191,7 +191,7 @@ export async function runContractGeneration(options = {}) {
           `-p:OpenApiDocumentsDirectory=${documentDirectory}`,
         ],
         {
-          cwd: paths.repositoryRoot,
+          cwd: join(paths.repositoryRoot, "backend"),
           env: {
             ...toolEnvironment(),
             MongoDb__ConnectionString: designTimeUri,

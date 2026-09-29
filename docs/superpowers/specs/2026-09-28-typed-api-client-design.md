@@ -43,7 +43,7 @@ The OpenAPI document is derived from the Kestrel API boundary and is never edite
 
 Add the pinned .NET 10 `Microsoft.Extensions.ApiDescription.Server` package to `ExpenseTracker.Api` as a private build dependency. Build-time OpenAPI generation is opt-in through an explicit generation property so ordinary `dotnet build`, container builds, and application development do not rewrite repository files.
 
-The explicit generation command invokes the API project using the repository-pinned SDK and emits one OpenAPI 3.1 document into a temporary directory controlled by the generator. The generated document represents the same `v1` document exposed by the development-only `/openapi/v1.json` endpoint.
+The explicit generation command starts its .NET child from `backend/`, where `backend/global.json` selects the repository-pinned SDK, and invokes the API project by its resolved path. It emits one OpenAPI 3.1 document into a temporary directory controlled by the generator. The generated document represents the same `v1` document exposed by the development-only `/openapi/v1.json` endpoint.
 
 The generation process supplies clearly non-secret design-time values for required MongoDB settings. Startup validation may evaluate those values, but generation must not connect to MongoDB. Future startup services must preserve this separation: describing endpoints cannot require a live external dependency.
 

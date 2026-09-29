@@ -150,6 +150,7 @@ describe("API contract generation", () => {
         expect.stringMatching(/^-p:OpenApiDocumentsDirectory=/),
       ]),
     );
+    expect(calls[0].options.cwd).toBe(join(root, "backend"));
     expect(calls[0].options.shell).toBe(false);
     expect(calls[0].options.env.MongoDb__ConnectionString).toBe(designTimeUri);
     expect(calls[0].options.env.MongoDb__DatabaseName).toBe(
