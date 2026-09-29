@@ -6,6 +6,7 @@
 - `backend/` is ASP.NET Core 10/C# on Kestrel with Domain, Application, Infrastructure, and API boundaries. Do not rewrite the backend in TypeScript.
 - `frontend/` is Next.js, TypeScript, and Tailwind. Use npm during Sprint 0; do not add Nx, pnpm, Turborepo, or Expo without an approved decision.
 - MongoDB is the application store. ASP.NET OpenAPI is the authoritative HTTP contract; generate the shared typed TypeScript client and fail CI when committed output is stale.
+- Commit backend contract changes and regenerated `frontend/src/lib/api/generated/schema.d.ts` in the same pull request. Run `npm --prefix frontend run api:generate` after endpoint, transport DTO, or response changes; CI owns stale-output enforcement through the non-mutating `api:check` gate.
 - OpenTelemetry is the vendor-neutral telemetry contract. Aspire is the primary local application model; Docker Compose is the portable fallback. `deploy/` owns future hardened images and Helm/Kubernetes assets.
 - For orchestration or deployment assets outside `deploy/`, also follow `deploy/AGENTS.md`.
 - `develop` is the integration branch; keep `main` stable and release-ready.

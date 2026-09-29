@@ -159,6 +159,14 @@ API ───────► Application ───────► Domain
 
 API versioning is deferred until a breaking public contract exists.
 
+### Generated frontend contract
+
+ASP.NET Core OpenAPI at the API boundary is the sole authority for routes, request and response schemas, and status codes. Explicit generation creates temporary OpenAPI JSON and commits the generator-owned TypeScript definitions at `frontend/src/lib/api/generated/schema.d.ts`. Ordinary backend builds do not regenerate or rewrite this file.
+
+The shared `openapi-fetch` transport is `frontend/src/lib/api/client.ts`. It uses `baseUrl: ""` because generated paths already include the `/api` prefix. Thus `GET /api/status` makes a same-origin browser request to `/api/status`, which the Next.js proxy forwards without path rewriting. The private upstream `API_BASE_URL` stays on the server. Frontend features use this client or adapters built on it; handwritten transport DTOs and raw fetch calls to feature endpoints would split the HTTP contract. Presentation view models may remain local when they differ from transport shapes.
+
+Backend contract changes and regenerated definitions belong in the same pull request. `api:generate` updates the committed file and CI runs non-mutating `api:check` to reject stale output. See [development.md](development.md#generated-api-contract) for commands and failure handling.
+
 ## Data ownership
 
 MongoDB is the system of record. Collections are owned by the backend and are not accessed directly by the frontend.

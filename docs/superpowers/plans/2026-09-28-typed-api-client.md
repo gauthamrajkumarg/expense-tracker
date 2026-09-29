@@ -4,7 +4,7 @@
 
 **Goal:** Generate and verify a committed TypeScript API contract from the authoritative ASP.NET Core OpenAPI document and consume it through one same-origin `openapi-fetch` client.
 
-**Architecture:** The API opts into Microsoft build-time OpenAPI generation only when the contract command requests it. A cross-platform Node.js orchestrator builds the document into an isolated temporary directory, invokes `openapi-typescript`, and either atomically updates or byte-checks the committed schema. Frontend code imports a single `openapi-fetch` client configured for `/api`.
+**Architecture:** The API opts into Microsoft build-time OpenAPI generation only when the contract command requests it. A cross-platform Node.js orchestrator builds the document into an isolated temporary directory, invokes `openapi-typescript`, and either atomically updates or byte-checks the committed schema. Frontend code imports a single `openapi-fetch` client with an empty same-origin base because generated paths already contain `/api`.
 
 **Tech Stack:** ASP.NET Core 10.0.12, `Microsoft.Extensions.ApiDescription.Server` 10.0.12, Node.js 24.21.0, npm 11.20.0, TypeScript 5, `openapi-typescript` 7.13.0, `openapi-fetch` 0.17.0, Vitest 5, GitHub Actions
 
@@ -168,7 +168,7 @@ Commit: `feat(frontend): add deterministic API client generator`
 
 **Interfaces:**
 - Consumes: generated `paths` from Task 2.
-- Produces: `apiClient`, an `openapi-fetch` client with `baseUrl: "/api"`.
+- Produces: `apiClient`, an `openapi-fetch` client with `baseUrl: ""`; generated paths retain `/api` so the browser requests `/api/status`.
 - Produces: typed `apiClient.GET("/api/status")` whose success body derives from `ApiStatusResponse`.
 
 - [ ] **Step 1: Generate the committed schema**
@@ -194,7 +194,7 @@ Expected: FAIL because `apiClient` does not exist.
 
 - [ ] **Step 4: Implement the shared client**
 
-Create `client.ts`, import `createClient` from `openapi-fetch` and `paths` as a type from the generated schema, and export the client configured only with `baseUrl: "/api"`. Keep auth/session middleware out of this story.
+Create `client.ts`, import `createClient` from `openapi-fetch` and `paths` as a type from the generated schema, and export the client configured only with `baseUrl: ""`. Generated `/api/status` must resolve to the same-origin browser `/api/status`, which the Next.js proxy preserves; a `/api` base would duplicate the prefix. Keep auth/session middleware out of this story.
 
 - [ ] **Step 5: Run frontend verification**
 
@@ -275,6 +275,8 @@ Commit: `ci: reject stale generated API contracts`
 - Modify: `docs/development.md`
 - Modify: `frontend/README.md`
 - Modify: `tests/platform/test_ci_docs.py`
+- Modify: `docs/superpowers/specs/2026-09-28-typed-api-client-design.md`
+- Modify: `docs/superpowers/plans/2026-09-28-typed-api-client.md`
 
 **Interfaces:**
 - Consumes: all commands and paths from Tasks 1–4.
@@ -282,7 +284,7 @@ Commit: `ci: reject stale generated API contracts`
 
 - [ ] **Step 1: Add failing documentation contract assertions**
 
-Assert durable docs identify ASP.NET OpenAPI as authoritative, name `api:generate` and `api:check`, identify the committed generator-owned path and `/api` client boundary, require backend contract changes and generated output in the same PR, and prohibit handwritten duplicate transport DTOs/raw feature fetches.
+Assert durable docs identify ASP.NET OpenAPI as authoritative, name `api:generate` and `api:check`, identify the committed generator-owned path and empty same-origin client base with generated `/api` paths, require backend contract changes and generated output in the same PR, and prohibit handwritten duplicate transport DTOs/raw feature fetches.
 
 - [ ] **Step 2: Run the focused test and verify failure**
 
@@ -297,6 +299,8 @@ Document prerequisites, commands from the repository root and `frontend/`, gener
 - [ ] **Step 4: Tighten scoped agent instructions**
 
 Backend guidance requires regeneration after endpoint/DTO/response changes. Frontend guidance requires the shared client and forbids handwritten transport DTOs or direct feature endpoint calls. Root guidance states CI owns stale-output enforcement.
+
+Correct the approved design and this plan to specify `baseUrl: ""`: generated paths already include `/api`, so the browser call remains `/api/status` through the existing proxy.
 
 - [ ] **Step 5: Run complete verification**
 

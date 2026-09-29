@@ -36,6 +36,10 @@ dotnet run --project backend/src/ExpenseTracker.AppHost --launch-profile http
 
 Replace the example password with a private value. Open the Aspire dashboard URL printed in the terminal, then the web app at http://localhost:3000/. API readiness at http://localhost:5000/health proves MongoDB connectivity. Stop with Ctrl+C. See the [local platform runbook](docs/runbooks/local-platform.md) for health checks, troubleshooting, telemetry, and the Compose fallback.
 
+## API contract workflow
+
+ASP.NET Core OpenAPI is the authoritative HTTP contract. The committed, generator-owned TypeScript definitions are at `frontend/src/lib/api/generated/schema.d.ts`; do not edit them by hand. From the repository root, run `npm --prefix frontend run api:generate` after an endpoint or transport response change and `npm --prefix frontend run api:check` to verify the committed output. Include backend contract changes and generated output in the same pull request. The [development guide](docs/development.md#generated-api-contract) covers prerequisites, frontend-directory commands, and troubleshooting.
+
 ## Local configuration
 
 For separately run API/web processes, create local configuration files from the committed examples. The Aspire AppHost supplies these connections for its managed processes:

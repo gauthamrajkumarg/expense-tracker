@@ -105,6 +105,62 @@ class PlatformCiDocsTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIsNotNone(pattern.search(path))
 
+    def test_api_contract_workflow_is_documented_for_fresh_clones(self) -> None:
+        root_readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        development = (ROOT / "docs/development.md").read_text(encoding="utf-8")
+        frontend_readme = (ROOT / "frontend/README.md").read_text(encoding="utf-8")
+
+        for name, document in (
+            ("README", root_readme),
+            ("development guide", development),
+            ("frontend README", frontend_readme),
+        ):
+            with self.subTest(document=name):
+                self.assertIn("ASP.NET Core OpenAPI", document)
+                self.assertIn("api:generate", document)
+                self.assertIn("api:check", document)
+                self.assertIn("frontend/src/lib/api/generated/schema.d.ts", document)
+
+        self.assertIn("npm --prefix frontend ci", development)
+        self.assertIn("npm --prefix frontend run api:generate", development)
+        self.assertIn("npm --prefix frontend run api:check", development)
+        self.assertIn("npm run api:generate", frontend_readme)
+        self.assertIn("npm run api:check", frontend_readme)
+        self.assertIn("OpenAPI JSON", development)
+        self.assertIn("temporary", development)
+        self.assertIn("ordinary", development)
+        self.assertIn("same-origin", development)
+        self.assertIn("/api/status", development)
+        self.assertIn("same pull request", development)
+        for stage in ("dotnet build", "OpenAPI document", "openapi-typescript", "stale"):
+            with self.subTest(stage=stage):
+                self.assertIn(stage, development)
+
+    def test_architecture_documents_generated_path_and_client_boundary(self) -> None:
+        architecture = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
+        self.assertIn("ASP.NET Core OpenAPI", architecture)
+        self.assertIn("frontend/src/lib/api/generated/schema.d.ts", architecture)
+        self.assertIn("frontend/src/lib/api/client.ts", architecture)
+        self.assertIn('baseUrl: ""', architecture)
+        self.assertIn("/api/status", architecture)
+        self.assertIn("same-origin", architecture)
+        self.assertIn("handwritten transport DTOs", architecture)
+        self.assertIn("raw fetch", architecture)
+
+    def test_agent_guidance_assigns_api_contract_ownership(self) -> None:
+        root_guidance = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        backend_guidance = (ROOT / "backend/AGENTS.md").read_text(encoding="utf-8")
+        frontend_guidance = (ROOT / "frontend/AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("api:check", root_guidance)
+        self.assertIn("CI", root_guidance)
+        self.assertIn("same pull request", root_guidance)
+        self.assertIn("api:generate", backend_guidance)
+        for change in ("endpoint", "DTO", "response"):
+            self.assertIn(change, backend_guidance)
+        self.assertIn("frontend/src/lib/api/client.ts", frontend_guidance)
+        self.assertIn("handwritten transport DTOs", frontend_guidance)
+        self.assertIn("raw fetch", frontend_guidance)
+
     def test_local_runbook_has_safe_workflows(self) -> None:
         runbook = (ROOT / "docs/runbooks/local-platform.md").read_text(encoding="utf-8")
         for fragment in (

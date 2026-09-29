@@ -31,7 +31,7 @@ Microsoft build-time OpenAPI generation
 openapi-typescript
           │ committed TypeScript definitions
           ▼
-shared openapi-fetch client at /api
+shared openapi-fetch client with empty same-origin base
           │
           ▼
 frontend feature code
@@ -67,7 +67,7 @@ The shared transport wrapper lives at:
 frontend/src/lib/api/client.ts
 ```
 
-It creates one `openapi-fetch` client parameterized by the generated `paths` type and configured with `baseUrl: "/api"`. Browser code therefore continues to use the Next.js same-origin proxy; the generated client never receives `API_BASE_URL` or another private upstream origin.
+It creates one `openapi-fetch` client parameterized by the generated `paths` type and configured with `baseUrl: ""`. Generated paths retain the authoritative `/api` prefix, so `GET /api/status` resolves to the same-origin browser path `/api/status` without duplication. The existing Next.js proxy preserves that path. A `/api` client base would incorrectly produce `/api/api/status`; the generated client never receives `API_BASE_URL` or another private upstream origin.
 
 Frontend features import the shared client or focused feature adapters built on it. They must not call backend endpoints with raw `fetch`, construct private upstream URLs, or declare handwritten copies of generated request and response shapes. Presentation-only view models remain handwritten when they are genuinely different from transport DTOs.
 
@@ -135,7 +135,7 @@ Implementation proceeds test-first at each boundary.
 ### Frontend consumption tests
 
 - Type-check a call to `client.GET("/api/status")` using the generated `paths` type.
-- Verify the shared client uses the relative `/api` base and does not expose or import `API_BASE_URL`.
+- Verify the shared client uses an empty same-origin base with generated `/api` paths and does not expose or import `API_BASE_URL`.
 - Verify no handwritten status-response DTO is needed.
 - Continue to require frontend formatting, linting, type-checking, unit tests, and production build.
 
@@ -179,6 +179,6 @@ Scoped `AGENTS.md` guidance must direct backend agents to regenerate after contr
 - Build-time document generation is explicit and does not run on every ordinary build.
 - The OpenAPI JSON is temporary; the generated TypeScript definitions are committed.
 - `openapi-typescript` generates types and `openapi-fetch` provides the runtime client.
-- The browser client uses the existing same-origin `/api` boundary.
+- The browser client uses an empty same-origin base; generated paths already contain `/api`, so the browser requests `/api/status` through the existing proxy.
 - CI verifies determinism and staleness without modifying source control.
 
