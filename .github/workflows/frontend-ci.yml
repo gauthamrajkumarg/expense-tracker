@@ -50,13 +50,24 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: backend/global.json
       - uses: actions/setup-node@v5
         with:
           node-version: 24.21.0
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - run: dotnet restore backend/src/ExpenseTracker.Api/ExpenseTracker.Api.csproj
       - run: npm install --global npm@11.20.0
       - run: npm --prefix frontend ci
+      - id: api_contract
+        run: npm --prefix frontend run api:check
+      - name: Show generated contract diff
+        if: failure() && steps.api_contract.outcome == 'failure'
+        run: |
+          npm --prefix frontend run api:generate
+          git diff -- frontend/src/lib/api/generated/schema.d.ts
       - run: npm --prefix frontend run format:check
       - run: npm --prefix frontend run lint
       - run: npm --prefix frontend run typecheck

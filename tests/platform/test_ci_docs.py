@@ -50,6 +50,61 @@ class PlatformCiDocsTests(unittest.TestCase):
         self.assertNotIn("auto-merge", platform)
         self.assertNotIn("pull-requests: write", platform)
 
+    def test_frontend_ci_checks_generated_contract_before_consumers(self) -> None:
+        workflow = (ROOT / ".github/workflows/frontend-ci.yml").read_text(encoding="utf-8")
+        self.assertRegex(
+            workflow,
+            r"(?s)actions/setup-dotnet@v4.*?global-json-file: backend/global\.json",
+        )
+        commands = (
+            "dotnet restore backend/src/ExpenseTracker.Api/ExpenseTracker.Api.csproj",
+            "npm --prefix frontend ci",
+            "npm --prefix frontend run api:check",
+            "npm --prefix frontend run lint",
+            "npm --prefix frontend run typecheck",
+            "npm --prefix frontend run build",
+        )
+        for command in commands:
+            self.assertIn(command, workflow)
+        self.assertEqual(
+            [workflow.index(command) for command in commands],
+            sorted(workflow.index(command) for command in commands),
+        )
+        self.assertIn("id: api_contract", workflow)
+        self.assertIn("if: failure() && steps.api_contract.outcome == 'failure'", workflow)
+        self.assertIn("git diff -- frontend/src/lib/api/generated/schema.d.ts", workflow)
+        self.assertIn("timeout-minutes: 20", workflow)
+        pull_paths = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)[0]
+        push_paths = workflow.split("  push:\n", 1)[1].split("permissions:\n", 1)[0]
+        for trigger in (pull_paths, push_paths):
+            self.assertIn('"backend/**"', trigger)
+            self.assertIn('"frontend/**"', trigger)
+            self.assertIn('".github/workflows/frontend-ci.yml"', trigger)
+
+    def test_pre_commit_checks_contract_for_backend_and_generated_inputs(self) -> None:
+        config = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        self.assertIn("      - id: api-contract\n", config)
+        hook = config.split("      - id: api-contract\n", 1)[1].split("\n      - id:", 1)[0]
+        self.assertIn("entry: npm --prefix frontend run api:check", hook)
+        self.assertIn("pass_filenames: false", hook)
+        self.assertNotIn("api:generate", hook)
+        self.assertNotIn("always_run: true", hook)
+        match = re.search(r"(?m)^        files: '([^']+)'$", hook)
+        self.assertIsNotNone(match)
+        pattern = re.compile(match.group(1))
+        for path in (
+            "backend/global.json",
+            "backend/src/ExpenseTracker.Api/Program.cs",
+            "backend/src/ExpenseTracker.Api/ExpenseTracker.Api.csproj",
+            "frontend/package.json",
+            "frontend/package-lock.json",
+            "frontend/scripts/generate-api-client.mjs",
+            "frontend/src/lib/api/generated/schema.d.ts",
+            "frontend/src/lib/api/client.ts",
+        ):
+            with self.subTest(path=path):
+                self.assertIsNotNone(pattern.search(path))
+
     def test_local_runbook_has_safe_workflows(self) -> None:
         runbook = (ROOT / "docs/runbooks/local-platform.md").read_text(encoding="utf-8")
         for fragment in (
