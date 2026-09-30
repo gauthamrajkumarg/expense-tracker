@@ -9,7 +9,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -95,6 +95,23 @@ afterEach(async () => {
 });
 
 describe("API contract generation", () => {
+  it("pins generated declarations to LF in Git checkouts", async () => {
+    const repositoryRoot = resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../..",
+    );
+    const attributes = await readFile(
+      join(repositoryRoot, ".gitattributes"),
+      "utf8",
+    ).catch((error) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    });
+    expect(attributes).toMatch(
+      /^frontend\/src\/lib\/api\/generated\/schema\.d\.ts text eol=lf$/m,
+    );
+  });
+
   it("resolves the same paths from repository root and frontend callers", () => {
     const originalCwd = process.cwd();
     const scriptUrl = pathToFileURL(

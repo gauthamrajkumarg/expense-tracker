@@ -9,6 +9,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class PlatformCiDocsTests(unittest.TestCase):
+    def test_generated_contract_has_stable_checkout_line_endings(self) -> None:
+        attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+        self.assertRegex(
+            attributes,
+            r"(?m)^frontend/src/lib/api/generated/schema\.d\.ts text eol=lf$",
+        )
+
     def test_required_jobs_and_cross_stack_paths(self) -> None:
         backend = (ROOT / ".github/workflows/backend-ci.yml").read_text(encoding="utf-8")
         frontend = (ROOT / ".github/workflows/frontend-ci.yml").read_text(encoding="utf-8")
