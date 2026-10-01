@@ -10,7 +10,9 @@ Install Python 3.11 or newer, then install `pre-commit` and initialize the repos
 
 ```bash
 python -m pip install pre-commit
-dotnet restore backend/ExpenseTracker.sln
+cd backend
+dotnet restore ExpenseTracker.sln
+cd ..
 pre-commit install
 ```
 
@@ -37,7 +39,9 @@ pre-commit run --all-files
 To apply automatic .NET formatting before retrying:
 
 ```bash
-dotnet format backend/ExpenseTracker.sln
+cd backend
+dotnet format ExpenseTracker.sln
+cd ..
 ```
 
 Do not bypass the hook as a normal workflow. The same checks run in GitHub Actions, so skipped local checks will still block a pull request when they fail.
@@ -48,6 +52,46 @@ Use Node.js 24.21.0 and npm 11.20.0. Install with `npm --prefix frontend ci`, co
 
 The component foundation uses selective repository-owned shadcn/Radix primitives and semantic Tailwind tokens. Storybook and charts are deferred until product requirements justify them.
 
+## Generated API contract
+
+ASP.NET Core OpenAPI is the authoritative HTTP contract. The API project describes the endpoints and responses; the generator creates temporary OpenAPI JSON and commits only `frontend/src/lib/api/generated/schema.d.ts`. This TypeScript file is generator-owned: review its diff, but never hand-edit it. An ordinary `dotnet build` does not run contract generation or write into the frontend source tree.
+
+Use the pinned .NET 10 SDK from `backend/global.json`, Node.js 24.21.0, and npm 11.20.0. From a fresh clone, restore the API project and install frontend dependencies. Contract generation needs no running API, MongoDB, Docker, Aspire, private credential, or local `.env` file:
+
+```bash
+cd backend
+dotnet restore src/ExpenseTracker.Api/ExpenseTracker.Api.csproj
+cd ..
+npm --prefix frontend ci
+npm --prefix frontend run api:generate
+npm --prefix frontend run api:check
+```
+
+The generator resolves repository paths independently of where npm is launched, then starts its .NET child in `backend/` so the SDK selected by `backend/global.json` is used. The temporary OpenAPI output and committed TypeScript path are absolute, so this working-directory choice does not relocate them.
+
+When already inside `frontend/`, the equivalent contract commands are `npm run api:generate` and `npm run api:check`. `api:generate` builds the API's OpenAPI document in an OS temporary directory, derives TypeScript definitions with `openapi-typescript`, formats them, and atomically replaces the committed file only after all stages succeed. `api:check` independently regenerates in temporary space, compares bytes, and fails on missing or stale definitions without modifying the committed file.
+
+The shared transport is `frontend/src/lib/api/client.ts`. Its `openapi-fetch` client uses `baseUrl: ""` because the generated route names already include `/api`. For example, `apiClient.GET("/api/status")` requests the same-origin browser path `/api/status`. The Next.js proxy forwards that path to the server-only `API_BASE_URL`; no private upstream origin belongs in the schema, client bundle, or `NEXT_PUBLIC_` settings. Frontend features use the shared client or adapters over it, without handwritten duplicate transport DTOs or raw feature fetches.
+
+For an API contract change:
+
+1. Change the backend endpoint, transport DTO, or documented response and its backend tests.
+2. Run `npm --prefix frontend run api:generate`, inspect the generated diff, and update typed consumers and their tests.
+3. Run `npm --prefix frontend run api:check` plus the relevant backend and frontend quality gates.
+4. Commit the backend contract change and regenerated definitions in the same pull request. CI runs `api:check` and rejects stale output; it never fixes or commits generated files for you.
+
+If generation fails, use the reported stage to narrow the cause:
+
+| Stage or message | Check |
+| --- | --- |
+| `dotnet build` or missing `dotnet` | Install the SDK selected by `backend/global.json`, restore the API project, then inspect API compile/startup errors. Generation supplies safe design-time settings and must not need a live MongoDB service. |
+| Expected OpenAPI document missing or ambiguous | Confirm the API emits exactly one `ExpenseTracker.Api.json` for `v1`; inspect endpoint metadata and build-time OpenAPI configuration. The intermediate OpenAPI JSON is temporary. |
+| `openapi-typescript` | Run `npm --prefix frontend ci`, then inspect the reported schema/type generation error. Do not patch generated definitions manually. |
+| Generated-client formatting or atomic replacement | Check the pinned npm dependencies and filesystem permissions. A failed generate leaves the prior committed file intact. |
+| Missing or stale output from `api:check` | Run `npm --prefix frontend run api:generate`, review and commit the diff, then rerun `api:check`. Check mode never changes the file. |
+
+The frontend CI job restores the pinned .NET and npm dependencies and performs `api:check` before linting, typechecking, tests, and the production build. The scoped pre-commit `api-contract` hook also checks without rewriting output.
+
 ## Platform and CI checks
 
 CI provides the named backend, frontend, `platform-contract`, `container-build`, and `compose-smoke` jobs for relevant source and platform changes. Backend and frontend path filters include both application trees and orchestration inputs, so a platform edit also runs both application suites. The platform contract job renders Compose and runs the Python source/smoke-runner tests. The container job builds both images and checks their runtime UIDs; the smoke job uses a disposable `expense-tracker-ci` Compose project, uploads bounded status/log diagnostics on failure, and removes only that project's volumes.
@@ -55,9 +99,12 @@ CI provides the named backend, frontend, `platform-contract`, `container-build`,
 From the repository root, run the full local matrix when the tools are installed:
 
 ```bash
-dotnet format backend/ExpenseTracker.sln --verify-no-changes
-dotnet build backend/ExpenseTracker.sln
-dotnet test backend/ExpenseTracker.sln --no-build
+cd backend
+dotnet format ExpenseTracker.sln --verify-no-changes
+dotnet build ExpenseTracker.sln
+dotnet test ExpenseTracker.sln --no-build
+cd ..
+npm --prefix frontend run api:check
 npm --prefix frontend run format:check
 npm --prefix frontend run lint
 npm --prefix frontend run typecheck
