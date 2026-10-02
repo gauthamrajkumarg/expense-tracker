@@ -10,10 +10,22 @@ For the primary Aspire workflow, store `Parameters:mongodb-username` and `Parame
 | --- | --- | --- | --- | --- |
 | `MongoDb:ConnectionString` | `MongoDb__ConnectionString` | Yes | `mongodb://localhost:27017` | MongoDB connection string |
 | `MongoDb:DatabaseName` | `MongoDb__DatabaseName` | Yes | `expense_tracker` | Application database name |
+| `Authentication:Issuer` | `Authentication__Issuer` | Yes | `https://identity.example.test/realms/expense-tracker` | Exact trusted public token issuer |
+| `Authentication:MetadataAddress` | `Authentication__MetadataAddress` | Yes | `https://identity.example.test/realms/expense-tracker/.well-known/openid-configuration` | Server-side discovery address |
+| `Authentication:Audience` | `Authentication__Audience` | Yes | `expense-tracker-api` | Exact API audience |
+| `KeycloakAdmin:BaseUrl` | `KeycloakAdmin__BaseUrl` | Yes | `https://identity.example.test` | Server-side Keycloak administration origin/base path |
+| `KeycloakAdmin:Realm` | `KeycloakAdmin__Realm` | Yes | `expense-tracker` | Realm matching the public issuer |
+| `KeycloakAdmin:ClientId` | `KeycloakAdmin__ClientId` | Yes | `expense-tracker-session-admin` | Backend-only service account client |
+| `KeycloakAdmin:ClientSecret` | `KeycloakAdmin__ClientSecret` | Yes | Supply through the secret store | Backend-only administration credential |
+| `ConnectionStrings:redis` | `ConnectionStrings__redis` | Yes | `localhost:6379` | StackExchange.Redis connection string for web-session revocation; production/local orchestration supplies authentication |
 
 ASP.NET Core maps `__` to nested configuration sections. Environment variables and command-line arguments override values from `appsettings.Local.json`.
 
 At startup, validation rejects missing or blank values with a configuration error that names the missing key. Connection strings must never be written to application logs.
+
+Authentication and administration URLs require HTTPS outside Development. Aspire and Compose provide the API's private Redis connection alongside the backend administration credential. Redis connections are opened only when global logout runs, so ordinary bearer-token validation does not query Redis.
+
+`POST /api/account/sessions/revoke-all` requires a valid bearer token and takes no identity input. It revokes that authenticated user's Keycloak sessions before atomically deleting the Redis user index `auth:{realm}:user:{subject}:sessions` and the indexed records `auth:{realm}:session:{sessionId}`. Success returns `204`. Invalid authentication returns `401`; a sixth attempt within the per-user one-minute window returns `429`; a dependency failure returns a safe `503` with `Retry-After: 5`. Rate-limited responses also include `Retry-After`. Repeat requests safely complete partial cleanup. The limiter is maintained per API process; shared enforcement across multiple replicas is deferred. Already-issued access tokens can remain valid until their configured expiry (the realm targets 15 minutes).
 
 ## Frontend
 
@@ -56,6 +68,8 @@ cp frontend/.env.example frontend/.env.local
 ```
 
 Edit the copied files if your local ports or database settings differ. Both destinations are ignored by Git.
+
+For a standalone Development API, fill `KeycloakAdmin:ClientSecret` with the same private value supplied to the realm administration client and update `ConnectionStrings:redis` with the local Redis host, port, and password. The example intentionally leaves the administration secret blank and cannot start without it. Aspire and Compose inject these values automatically. Ordinary Production startup also requires explicit HTTPS authentication and administration URLs from the table above.
 
 For the Compose fallback, copy the root `.env.example` to an ignored `.env` and replace both `MONGO_ROOT_USERNAME` and `MONGO_ROOT_PASSWORD` sentinels. MongoDB refuses to start with the example values. Use URI-unreserved password characters until URL encoding is configured. Do not share `.env` or rendered Compose output, which can contain the authenticated connection string. Normal `docker compose down` preserves the named database volume; `docker compose down --volumes` is destructive and erases its data. See the runbook for the exact startup and stop commands.
 

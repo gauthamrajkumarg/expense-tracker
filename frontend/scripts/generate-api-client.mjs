@@ -201,6 +201,11 @@ export async function runContractGeneration(options = {}) {
             Authentication__MetadataAddress:
               "https://openapi-generation.invalid/realms/expense-tracker/.well-known/openid-configuration",
             Authentication__Audience: "expense-tracker-api",
+            KeycloakAdmin__BaseUrl: "https://openapi-generation.invalid",
+            KeycloakAdmin__Realm: "expense-tracker",
+            KeycloakAdmin__ClientId: "openapi-generation",
+            KeycloakAdmin__ClientSecret: "design-time-only",
+            ConnectionStrings__redis: "openapi-generation.invalid:6379",
           },
           shell: false,
         },

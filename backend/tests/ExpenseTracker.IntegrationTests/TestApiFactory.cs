@@ -47,7 +47,12 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
             {
                 ["Authentication:Issuer"] = Issuer,
                 ["Authentication:MetadataAddress"] = $"{MetadataIssuer}/.well-known/openid-configuration",
-                ["Authentication:Audience"] = Audience
+                ["Authentication:Audience"] = Audience,
+                ["KeycloakAdmin:BaseUrl"] = "https://internal-identity.example.test",
+                ["KeycloakAdmin:Realm"] = "expense-tracker",
+                ["KeycloakAdmin:ClientId"] = "test-session-admin",
+                ["KeycloakAdmin:ClientSecret"] = "test-only-client-secret",
+                ["ConnectionStrings:redis"] = "localhost:6379"
             });
             config.AddInMemoryCollection(configuration);
         });

@@ -111,7 +111,12 @@ public sealed class AuthenticationTests
                     ["MongoDb:DatabaseName"] = "expense_tracker_test",
                     ["Authentication:Issuer"] = TestApiFactory.Issuer,
                     ["Authentication:MetadataAddress"] = $"{TestApiFactory.MetadataIssuer}/.well-known/openid-configuration",
-                    ["Authentication:Audience"] = TestApiFactory.Audience
+                    ["Authentication:Audience"] = TestApiFactory.Audience,
+                    ["KeycloakAdmin:BaseUrl"] = "https://internal-identity.example.test",
+                    ["KeycloakAdmin:Realm"] = "expense-tracker",
+                    ["KeycloakAdmin:ClientId"] = "test-session-admin",
+                    ["KeycloakAdmin:ClientSecret"] = "test-only-client-secret",
+                    ["ConnectionStrings:redis"] = "localhost:6379"
                 }));
         });
         using var client = factory.CreateClient();

@@ -127,6 +127,7 @@ class PlatformContractTests(unittest.TestCase):
         self.assertIn("${KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET:?", api["KeycloakAdmin__ClientSecret"])
         self.assertNotIn("OIDC_CLIENT_SECRET", api)
         self.assertNotIn("REDIS_URL", api)
+        self.assertEqual(api["ConnectionStrings__redis"], "redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in ignored .env}")
         self.assertFalse(any("KEYCLOAK_WEB_CLIENT_SECRET" in value for value in api.values()))
         self.assertEqual(web["OIDC_ISSUER"], "http://localhost:8080/realms/expense-tracker")
         self.assertEqual(web["OIDC_DISCOVERY_URL"], "http://keycloak:8080/realms/expense-tracker/.well-known/openid-configuration")

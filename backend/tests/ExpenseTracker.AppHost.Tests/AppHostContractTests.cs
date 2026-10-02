@@ -101,7 +101,7 @@ public sealed class AppHostContractTests
         Assert.Contains("mongodb", apiEnvironment["MongoDb__ConnectionString"], StringComparison.Ordinal);
         Assert.Contains("API_BASE_URL", webEnvironment.Keys);
         Assert.Contains("api", webEnvironment["API_BASE_URL"], StringComparison.Ordinal);
-        Assert.DoesNotContain(apiEnvironment.Keys, key => key.StartsWith("ConnectionStrings__", StringComparison.Ordinal));
+        Assert.Equal("{redis.connectionString}", apiEnvironment["ConnectionStrings__redis"]);
         Assert.DoesNotContain(webEnvironment.Keys, key => key.StartsWith("MongoDb__", StringComparison.Ordinal));
         Assert.DoesNotContain(webEnvironment.Keys, key => key.StartsWith("NEXT_PUBLIC_", StringComparison.Ordinal));
         Assert.Equal("http://localhost:8080/realms/expense-tracker", apiEnvironment["Authentication__Issuer"]);

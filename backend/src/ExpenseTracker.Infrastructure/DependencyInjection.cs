@@ -1,9 +1,12 @@
 using ExpenseTracker.Application.Abstractions;
+using ExpenseTracker.Application.Identity;
+using ExpenseTracker.Infrastructure.Identity;
 using ExpenseTracker.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using StackExchange.Redis;
 
 namespace ExpenseTracker.Infrastructure;
 
@@ -11,7 +14,8 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        bool allowDevelopmentHttp = false)
     {
         services.AddOptions<MongoDbOptions>()
             .Bind(configuration.GetSection(MongoDbOptions.SectionName))
@@ -39,7 +43,59 @@ public static class DependencyInjection
         });
         services.AddSingleton<IDataStoreReadiness, MongoDbReadiness>();
 
+        services.AddOptions<KeycloakAdminOptions>()
+            .Bind(configuration.GetSection("KeycloakAdmin"))
+            .Configure(options => options.Issuer = configuration["Authentication:Issuer"] ?? string.Empty)
+            .Validate(options => IsAllowedAdminUrl(options.BaseUrl, allowDevelopmentHttp),
+                "KeycloakAdmin:BaseUrl must be an absolute HTTPS URL (HTTP is allowed only in Development), without credentials, query, or fragment.")
+            .Validate(options => !string.IsNullOrWhiteSpace(options.Realm)
+                && options.Realm.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.')
+                && Uri.TryCreate(options.Issuer, UriKind.Absolute, out var issuer)
+                && issuer.AbsolutePath.EndsWith($"/realms/{options.Realm}", StringComparison.Ordinal),
+                "KeycloakAdmin:Realm must match the configured issuer realm and contain only letters, digits, dots, underscores, or hyphens.")
+            .Validate(options => !string.IsNullOrWhiteSpace(options.ClientId), "KeycloakAdmin:ClientId is required.")
+            .Validate(options => !string.IsNullOrWhiteSpace(options.ClientSecret), "KeycloakAdmin:ClientSecret is required.")
+            .ValidateOnStart();
+        services.AddOptions<RedisSessionOptions>()
+            .Configure(options => options.ConnectionString = configuration.GetConnectionString("redis") ?? string.Empty)
+            .Validate(options => IsValidRedisConnection(options.ConnectionString), "ConnectionStrings:redis must be a valid Redis connection string.")
+            .ValidateOnStart();
+
+        // Dedicated transport avoids automatic HTTP logging/retries of sensitive admin requests.
+        services.AddSingleton<IIdentitySessionRevoker>(provider => new KeycloakSessionRevoker(
+            new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
+            { Timeout = TimeSpan.FromSeconds(10) }, provider.GetRequiredService<IOptions<KeycloakAdminOptions>>()));
+        services.AddSingleton<IWebSessionRevoker>(provider => new RedisWebSessionRevoker(
+            () =>
+            {
+                var options = ConfigurationOptions.Parse(provider.GetRequiredService<IOptions<RedisSessionOptions>>().Value.ConnectionString);
+                options.AbortOnConnectFail = false;
+                options.ConnectRetry = 0;
+                options.ConnectTimeout = 5_000;
+                options.AsyncTimeout = 5_000;
+                return ConnectionMultiplexer.Connect(options);
+            }, provider.GetRequiredService<IOptions<KeycloakAdminOptions>>()));
+        services.AddScoped<GlobalLogoutCoordinator>();
+
         return services;
+    }
+
+    private static bool IsAllowedAdminUrl(string value, bool allowDevelopmentHttp) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || (allowDevelopmentHttp && uri.Scheme == Uri.UriSchemeHttp))
+        && string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
+
+    private static bool IsValidRedisConnection(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        try
+        {
+            return ConfigurationOptions.Parse(value).EndPoints.Count > 0;
+        }
+        catch (Exception error) when (error is ArgumentException or FormatException)
+        {
+            return false;
+        }
     }
 
     private static bool IsValidConnectionString(string connectionString)

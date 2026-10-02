@@ -1,5 +1,6 @@
 using ExpenseTracker.Api.Authentication;
 using ExpenseTracker.Api.Contracts;
+using ExpenseTracker.Api.Endpoints;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Infrastructure;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -12,8 +13,9 @@ builder.Configuration
     .AddCommandLine(args);
 
 builder.AddServiceDefaults();
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment);
+builder.Services.AddAccountSessionRateLimiting();
 builder.Services.AddHealthChecks()
     .AddCheck<MongoDbHealthCheck>(
         "mongodb",
@@ -25,6 +27,7 @@ var app = builder.Build();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {
@@ -32,6 +35,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapDefaultEndpoints();
+app.MapAccountSessionEndpoints();
 app.MapGet("/api/status", () => TypedResults.Ok(new ApiStatusResponse("ExpenseTracker.Api", "running")))
     .WithName("GetApiStatus")
     .Produces<ApiStatusResponse>(StatusCodes.Status200OK, "application/json");

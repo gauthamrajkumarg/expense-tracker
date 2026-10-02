@@ -88,6 +88,7 @@
         "KeycloakAdmin__Realm": "expense-tracker",
         "KeycloakAdmin__ClientId": "expense-tracker-session-admin",
         "KeycloakAdmin__ClientSecret": "${KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET:?Set KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET in ignored .env}",
+        "ConnectionStrings__redis": "redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in ignored .env}",
         "OTEL_SERVICE_NAME": "expense-tracker-api",
         "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318",
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf"
