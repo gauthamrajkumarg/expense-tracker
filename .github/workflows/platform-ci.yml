@@ -88,6 +88,12 @@ jobs:
         run: |
           umask 077
           printf 'MONGO_ROOT_USERNAME=ci_user\nMONGO_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+          printf 'KEYCLOAK_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'KEYCLOAK_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'KEYCLOAK_WEB_CLIENT_SECRET=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'REDIS_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'SESSION_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
       - name: Run isolated Compose smoke
         shell: bash
         run: |
