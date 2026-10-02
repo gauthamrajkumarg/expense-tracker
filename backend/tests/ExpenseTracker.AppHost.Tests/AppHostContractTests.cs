@@ -21,8 +21,8 @@ public sealed class AppHostContractTests
         Assert.IsType<MongoDBServerResource>(mongo);
         Assert.IsType<ProjectResource>(api);
         Assert.Contains("JavaScript", web.GetType().Name, StringComparison.Ordinal);
-        Assert.Equal(new[] { "api", "mongodb", "web" },
-            builder.Resources.Where(r => r is MongoDBServerResource or ProjectResource ||
+        Assert.Equal(new[] { "api", "keycloak", "keycloak-postgres", "mongodb", "redis", "web" },
+            builder.Resources.Where(r => r is ContainerResource or ProjectResource ||
                 r.GetType().Name == "JavaScriptAppResource")
                 .Select(r => r.Name).OrderBy(name => name).ToArray());
 
@@ -40,11 +40,13 @@ public sealed class AppHostContractTests
             endpoint.Name == "http" && endpoint.Port == 5000);
         Assert.Contains(web.Annotations.OfType<EndpointAnnotation>(), endpoint =>
             endpoint.Name == "http" && endpoint.Port == 3000);
-        Assert.Equal(new[] { ("mongodb", WaitType.WaitUntilHealthy) },
+        Assert.Equal(new[] { ("keycloak", WaitType.WaitUntilHealthy), ("mongodb", WaitType.WaitUntilHealthy) },
             api.Annotations.OfType<WaitAnnotation>()
+                .OrderBy(wait => wait.Resource.Name)
                 .Select(wait => (wait.Resource.Name, wait.WaitType)));
         Assert.Equal(
-            new[] { ("api", WaitType.WaitUntilHealthy), ("web-installer", WaitType.WaitForCompletion) },
+            new[] { ("api", WaitType.WaitUntilHealthy), ("keycloak", WaitType.WaitUntilHealthy),
+                ("redis", WaitType.WaitUntilHealthy), ("web-installer", WaitType.WaitForCompletion) },
             web.Annotations.OfType<WaitAnnotation>()
                 .OrderBy(wait => wait.Resource.Name)
                 .Select(wait => (wait.Resource.Name, wait.WaitType)));
@@ -58,7 +60,9 @@ public sealed class AppHostContractTests
         var database = Assert.Single(builder.Resources.OfType<MongoDBDatabaseResource>());
         var secretParameters = builder.Resources.OfType<ParameterResource>().Where(p => p.Secret).ToArray();
 
-        Assert.Equal(2, secretParameters.Length);
+        Assert.Equal(new[] { "keycloak-admin-password", "keycloak-db-password", "keycloak-session-admin-client-secret",
+                "keycloak-web-client-secret", "mongodb-password", "mongodb-username", "redis-password", "session-encryption-key" },
+            secretParameters.Select(parameter => parameter.Name).OrderBy(name => name));
         Assert.Contains(secretParameters, parameter => parameter == mongo.UserNameParameter);
         Assert.Contains(secretParameters, parameter => parameter == mongo.PasswordParameter);
         Assert.Equal("expense_tracker", database.DatabaseName);
@@ -83,7 +87,8 @@ public sealed class AppHostContractTests
         var webReferences = web.Annotations.OfType<ResourceRelationshipAnnotation>()
             .Where(reference => reference.Type == "Reference").ToArray();
         Assert.NotEmpty(webReferences);
-        Assert.All(webReferences, reference => Assert.Same(api, reference.Resource));
+        Assert.Equal(new[] { "api", "keycloak", "keycloak-web-client-secret", "redis", "redis-password", "session-encryption-key" },
+            webReferences.Select(reference => reference.Resource.Name).Distinct().OrderBy(name => name));
 
         var apiEnvironment = await ReadEnvironmentAsync(api);
         var webEnvironment = await ReadEnvironmentAsync(web);
@@ -99,6 +104,73 @@ public sealed class AppHostContractTests
         Assert.DoesNotContain(apiEnvironment.Keys, key => key.StartsWith("ConnectionStrings__", StringComparison.Ordinal));
         Assert.DoesNotContain(webEnvironment.Keys, key => key.StartsWith("MongoDb__", StringComparison.Ordinal));
         Assert.DoesNotContain(webEnvironment.Keys, key => key.StartsWith("NEXT_PUBLIC_", StringComparison.Ordinal));
+        Assert.Equal("http://localhost:8080/realms/expense-tracker", apiEnvironment["Authentication__Issuer"]);
+        Assert.Equal("{keycloak.bindings.http.url}/realms/expense-tracker/.well-known/openid-configuration",
+            apiEnvironment["Authentication__MetadataAddress"]);
+        Assert.Equal("expense-tracker-api", apiEnvironment["Authentication__Audience"]);
+        Assert.Equal("expense-tracker-session-admin", apiEnvironment["KeycloakAdmin__ClientId"]);
+        Assert.Equal("{keycloak.bindings.http.url}", apiEnvironment["KeycloakAdmin__BaseUrl"]);
+        Assert.Equal("expense-tracker", apiEnvironment["KeycloakAdmin__Realm"]);
+        Assert.Equal("{keycloak-session-admin-client-secret.value}", apiEnvironment["KeycloakAdmin__ClientSecret"]);
+        Assert.DoesNotContain("OIDC_CLIENT_SECRET", apiEnvironment.Keys);
+        Assert.DoesNotContain("REDIS_URL", apiEnvironment.Keys);
+        Assert.DoesNotContain(apiEnvironment.Values, value => value.Contains("keycloak-web-client-secret", StringComparison.Ordinal));
+        Assert.Equal("http://localhost:8080/realms/expense-tracker", webEnvironment["OIDC_ISSUER"]);
+        Assert.Equal("{keycloak.bindings.http.url}/realms/expense-tracker/.well-known/openid-configuration",
+            webEnvironment["OIDC_DISCOVERY_URL"]);
+        Assert.Equal("expense-tracker-web", webEnvironment["OIDC_CLIENT_ID"]);
+        Assert.Equal("{keycloak-web-client-secret.value}", webEnvironment["OIDC_CLIENT_SECRET"]);
+        Assert.Equal("http://localhost:3000/auth/callback", webEnvironment["OIDC_REDIRECT_URI"]);
+        Assert.Equal("http://localhost:3000", webEnvironment["APP_ORIGIN"]);
+        Assert.Equal("{session-encryption-key.value}", webEnvironment["SESSION_ENCRYPTION_KEY"]);
+        Assert.DoesNotContain("SESSION_ENCRYPTION_KEY", apiEnvironment.Keys);
+        Assert.Contains("redis", webEnvironment["REDIS_URL"], StringComparison.Ordinal);
+        Assert.StartsWith("{redis.bindings.tcp.scheme}://:", webEnvironment["REDIS_URL"], StringComparison.Ordinal);
+        Assert.Contains(Resource(builder, "redis").Annotations.OfType<EndpointAnnotation>(), endpoint =>
+            endpoint.Name == "tcp" && endpoint.UriScheme == "redis");
+        Assert.Contains("{redis-password.value}", webEnvironment["REDIS_URL"], StringComparison.Ordinal);
+        Assert.DoesNotContain(webEnvironment.Keys, key => key.StartsWith("KeycloakAdmin__", StringComparison.Ordinal));
+        Assert.DoesNotContain(webEnvironment.Values, value => value.Contains("keycloak-session-admin-client-secret", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task IdentityResourcesPersistAndImportRealmWithPrivateCredentials()
+    {
+        await using var builder = await CreateBuilderAsync();
+        var postgres = Resource(builder, "keycloak-postgres");
+        var redis = Resource(builder, "redis");
+        var keycloak = Resource(builder, "keycloak");
+        Assert.IsType<PostgresServerResource>(postgres);
+        Assert.IsType<PostgresDatabaseResource>(Resource(builder, "keycloak-db"));
+        Assert.IsType<RedisResource>(redis);
+        Assert.IsType<KeycloakResource>(keycloak);
+        foreach (var resource in new[] { postgres, redis, keycloak })
+        {
+            Assert.NotEmpty(resource.Annotations.OfType<HealthCheckAnnotation>());
+        }
+        Assert.Contains(postgres.Annotations.OfType<ContainerMountAnnotation>(), mount =>
+            mount.Type == ContainerMountType.Volume && mount.Source == "keycloak-postgres-data" &&
+            mount.Target == "/var/lib/postgresql/data" && !mount.IsReadOnly);
+        Assert.Contains(redis.Annotations.OfType<ContainerMountAnnotation>(), mount =>
+            mount.Type == ContainerMountType.Volume && mount.Source == "redis-data" && mount.Target == "/data");
+        Assert.Contains(keycloak.Annotations.OfType<ContainerMountAnnotation>(), mount =>
+            mount.Type == ContainerMountType.BindMount && mount.Target == "/opt/keycloak/data/import" && mount.IsReadOnly &&
+            mount.Source is not null && File.Exists(Path.Combine(mount.Source, "expense-tracker-realm.json")));
+        Assert.Contains(keycloak.Annotations.OfType<EndpointAnnotation>(), endpoint =>
+            endpoint.Name == "http" && endpoint.Port == 8080);
+        Assert.Equal(new[] { ("keycloak-postgres", WaitType.WaitUntilHealthy) },
+            keycloak.Annotations.OfType<WaitAnnotation>().Select(wait => (wait.Resource.Name, wait.WaitType)));
+        var environment = await ReadEnvironmentAsync(keycloak);
+        Assert.Equal("postgres", environment["KC_DB"]);
+        Assert.Contains("keycloak-postgres", environment["KC_DB_URL_HOST"], StringComparison.Ordinal);
+        Assert.Equal("keycloak", environment["KC_DB_URL_DATABASE"]);
+        Assert.Equal("{keycloak-db-password.value}", environment["KC_DB_PASSWORD"]);
+        Assert.Equal("{keycloak-db-username.value}", environment["KC_DB_USERNAME"]);
+        Assert.Equal("{keycloak-admin-password.value}", environment["KC_BOOTSTRAP_ADMIN_PASSWORD"]);
+        Assert.Equal("http://localhost:8080", environment["KC_HOSTNAME"]);
+        Assert.Equal("true", environment["KC_HOSTNAME_BACKCHANNEL_DYNAMIC"]);
+        Assert.Equal("{keycloak-web-client-secret.value}", environment["KEYCLOAK_WEB_CLIENT_SECRET"]);
+        Assert.Equal("{keycloak-session-admin-client-secret.value}", environment["KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET"]);
     }
 
     [Fact]

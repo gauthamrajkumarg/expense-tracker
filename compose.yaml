@@ -16,14 +16,78 @@
       },
       "stop_grace_period": "20s"
     },
+    "keycloak-postgres": {
+      "image": "postgres:17.11-bookworm",
+      "entrypoint": ["/bin/sh", "-ec"],
+      "command": ["if [ \"$$POSTGRES_PASSWORD\" = \"__SET_IN_IGNORED_DOT_ENV__\" ]; then echo 'Set Keycloak database password in ignored .env' >&2; exit 1; fi; exec /usr/local/bin/docker-entrypoint.sh postgres"],
+      "environment": {
+        "POSTGRES_DB": "keycloak",
+        "POSTGRES_USER": "keycloak",
+        "POSTGRES_PASSWORD": "${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD in ignored .env}"
+      },
+      "volumes": ["keycloak-postgres-data:/var/lib/postgresql/data"],
+      "healthcheck": {
+        "test": ["CMD-SHELL", "pg_isready --username=keycloak --dbname=keycloak"],
+        "interval": "10s", "timeout": "5s", "start_period": "30s", "retries": 6
+      },
+      "stop_grace_period": "30s"
+    },
+    "redis": {
+      "image": "redis:8.2.7-alpine",
+      "entrypoint": ["/bin/sh", "-ec"],
+      "command": ["if [ \"$$REDIS_PASSWORD\" = \"__SET_IN_IGNORED_DOT_ENV__\" ]; then echo 'Set Redis password in ignored .env' >&2; exit 1; fi; exec /usr/local/bin/docker-entrypoint.sh redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes --appendfsync everysec"],
+      "environment": {"REDIS_PASSWORD": "${REDIS_PASSWORD:?Set REDIS_PASSWORD in ignored .env}"},
+      "volumes": ["redis-data:/data"],
+      "healthcheck": {
+        "test": ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q '^PONG$'"],
+        "interval": "10s", "timeout": "5s", "start_period": "10s", "retries": 6
+      },
+      "stop_grace_period": "20s"
+    },
+    "keycloak": {
+      "image": "quay.io/keycloak/keycloak:26.6.3",
+      "entrypoint": ["/bin/bash", "-ec"],
+      "command": ["for value in \"$$KC_DB_PASSWORD\" \"$$KC_BOOTSTRAP_ADMIN_PASSWORD\" \"$$KEYCLOAK_WEB_CLIENT_SECRET\" \"$$KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET\"; do if [ \"$$value\" = \"__SET_IN_IGNORED_DOT_ENV__\" ]; then echo 'Set Keycloak secrets in ignored .env' >&2; exit 1; fi; done; exec /opt/keycloak/bin/kc.sh start-dev --import-realm"],
+      "depends_on": {"keycloak-postgres": {"condition": "service_healthy"}},
+      "environment": {
+        "KC_DB": "postgres",
+        "KC_DB_URL_HOST": "keycloak-postgres",
+        "KC_DB_URL_PORT": "5432",
+        "KC_DB_URL_DATABASE": "keycloak",
+        "KC_DB_USERNAME": "keycloak",
+        "KC_DB_PASSWORD": "${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD in ignored .env}",
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in ignored .env}",
+        "KC_HOSTNAME": "http://localhost:8080",
+        "KC_HOSTNAME_BACKCHANNEL_DYNAMIC": "true",
+        "KC_HEALTH_ENABLED": "true",
+        "KC_METRICS_ENABLED": "true",
+        "KEYCLOAK_WEB_CLIENT_SECRET": "${KEYCLOAK_WEB_CLIENT_SECRET:?Set KEYCLOAK_WEB_CLIENT_SECRET in ignored .env}",
+        "KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET": "${KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET:?Set KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET in ignored .env}"
+      },
+      "volumes": ["./deploy/keycloak/realms:/opt/keycloak/data/import:ro"],
+      "ports": ["127.0.0.1:8080:8080"],
+      "healthcheck": {
+        "test": ["CMD", "/bin/bash", "-ec", "{ printf 'HEAD /health/ready HTTP/1.0\\r\\n\\r\\n' >&0; grep -q 'HTTP/1.0 200'; } 0<>/dev/tcp/localhost/9000"],
+        "interval": "10s", "timeout": "5s", "start_period": "60s", "retries": 12
+      },
+      "stop_grace_period": "30s"
+    },
     "api": {
       "image": "expense-tracker-api",
       "build": {"context": ".", "dockerfile": "backend/Dockerfile"},
-      "depends_on": {"mongodb": {"condition": "service_healthy"}},
+      "depends_on": {"mongodb": {"condition": "service_healthy"}, "keycloak": {"condition": "service_healthy"}},
       "environment": {
         "ASPNETCORE_ENVIRONMENT": "Development",
         "MongoDb__ConnectionString": "mongodb://${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in ignored .env}:${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in ignored .env}@mongodb:27017/?authSource=admin",
         "MongoDb__DatabaseName": "expense_tracker",
+        "Authentication__Issuer": "http://localhost:8080/realms/expense-tracker",
+        "Authentication__MetadataAddress": "http://keycloak:8080/realms/expense-tracker/.well-known/openid-configuration",
+        "Authentication__Audience": "expense-tracker-api",
+        "KeycloakAdmin__BaseUrl": "http://keycloak:8080",
+        "KeycloakAdmin__Realm": "expense-tracker",
+        "KeycloakAdmin__ClientId": "expense-tracker-session-admin",
+        "KeycloakAdmin__ClientSecret": "${KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET:?Set KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET in ignored .env}",
         "OTEL_SERVICE_NAME": "expense-tracker-api",
         "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318",
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf"
@@ -41,9 +105,17 @@
     "web": {
       "image": "expense-tracker-web",
       "build": {"context": ".", "dockerfile": "frontend/Dockerfile"},
-      "depends_on": {"api": {"condition": "service_healthy"}},
+      "depends_on": {"api": {"condition": "service_healthy"}, "keycloak": {"condition": "service_healthy"}, "redis": {"condition": "service_healthy"}},
       "environment": {
         "API_BASE_URL": "http://api:5000",
+        "OIDC_ISSUER": "http://localhost:8080/realms/expense-tracker",
+        "OIDC_DISCOVERY_URL": "http://keycloak:8080/realms/expense-tracker/.well-known/openid-configuration",
+        "OIDC_CLIENT_ID": "expense-tracker-web",
+        "OIDC_CLIENT_SECRET": "${KEYCLOAK_WEB_CLIENT_SECRET:?Set KEYCLOAK_WEB_CLIENT_SECRET in ignored .env}",
+        "OIDC_REDIRECT_URI": "http://localhost:3000/auth/callback",
+        "APP_ORIGIN": "http://localhost:3000",
+        "REDIS_URL": "redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in ignored .env}@redis:6379",
+        "SESSION_ENCRYPTION_KEY": "${SESSION_ENCRYPTION_KEY:?Set SESSION_ENCRYPTION_KEY in ignored .env}",
         "OTEL_SERVICE_NAME": "expense-tracker-web",
         "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318",
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json"
@@ -68,5 +140,5 @@
       "stop_grace_period": "15s"
     }
   },
-  "volumes": {"mongodb-data": {}}
+  "volumes": {"mongodb-data": {}, "keycloak-postgres-data": {}, "redis-data": {}}
 }

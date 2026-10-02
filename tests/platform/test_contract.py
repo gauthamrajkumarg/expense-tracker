@@ -48,11 +48,11 @@ class PlatformContractTests(unittest.TestCase):
             text=True,
         )
         rendered = json.loads(result.stdout)
-        self.assertEqual(set(rendered["services"]), {"web", "api", "mongodb", "otel-collector"})
+        self.assertEqual(set(rendered["services"]), {"web", "api", "mongodb", "otel-collector", "keycloak-postgres", "redis", "keycloak"})
         self.assertIn("mongodb-data", rendered["volumes"])
 
     def test_exact_default_services_and_persistence(self) -> None:
-        self.assertEqual(set(self.compose.services), {"web", "api", "mongodb", "otel-collector"})
+        self.assertEqual(set(self.compose.services), {"web", "api", "mongodb", "otel-collector", "keycloak-postgres", "redis", "keycloak"})
         self.assertIn("mongodb-data", self.compose.volumes)
         self.assertTrue(any("mongodb-data:/data/db" in str(m) for m in self.raw["services"]["mongodb"]["volumes"]))
 
@@ -69,8 +69,10 @@ class PlatformContractTests(unittest.TestCase):
 
     def test_health_gated_dependency_chain_with_fail_open_collector(self) -> None:
         services = self.raw["services"]
-        self.assertEqual(services["api"]["depends_on"], {"mongodb": {"condition": "service_healthy"}})
-        self.assertEqual(services["web"]["depends_on"], {"api": {"condition": "service_healthy"}})
+        self.assertIn("keycloak", services)
+        self.assertEqual(services["keycloak"]["depends_on"], {"keycloak-postgres": {"condition": "service_healthy"}})
+        self.assertEqual(services["api"]["depends_on"], {"mongodb": {"condition": "service_healthy"}, "keycloak": {"condition": "service_healthy"}})
+        self.assertEqual(services["web"]["depends_on"], {"api": {"condition": "service_healthy"}, "keycloak": {"condition": "service_healthy"}, "redis": {"condition": "service_healthy"}})
         for name in ("api", "web"):
             self.assertNotIn("otel-collector", services[name].get("depends_on", {}))
             self.assertIn("healthcheck", services[name])
@@ -84,6 +86,60 @@ class PlatformContractTests(unittest.TestCase):
         collector = services["otel-collector"]
         self.assertIn("4317", str(collector["ports"]))
         self.assertIn("4318", str(collector["ports"]))
+
+    def test_identity_storage_readiness_and_secret_guards(self) -> None:
+        services = self.compose.services
+        for name in ("keycloak-postgres", "redis", "keycloak"):
+            self.assertIn(name, services)
+        postgres = services["keycloak-postgres"]
+        redis = services["redis"]
+        keycloak = services["keycloak"]
+        for name in ("keycloak-postgres", "redis"):
+            self.assertNotIn("ports", services[name])
+            self.assertIn(f"{name}-data", self.compose.volumes)
+            self.assertIn("healthcheck", services[name])
+        for service in (postgres, redis, keycloak):
+            self.assertRegex(service["image"], r":\d+\.\d+(?:\.\d+)?(?:[-\w.]*)$")
+            self.assertIn("__SET_IN_IGNORED_DOT_ENV__", str(service["command"]))
+        self.assertEqual(postgres["environment"]["POSTGRES_DB"], "keycloak")
+        self.assertIn("pg_isready", str(postgres["healthcheck"]["test"]))
+        self.assertIn("redis-cli", str(redis["healthcheck"]["test"]))
+        self.assertIn("--appendonly", str(redis["command"]))
+        self.assertEqual(keycloak["environment"]["KC_DB"], "postgres")
+        self.assertEqual(keycloak["environment"]["KC_DB_URL_HOST"], "keycloak-postgres")
+        self.assertEqual(keycloak["environment"]["KC_HOSTNAME"], "http://localhost:8080")
+        self.assertEqual(keycloak["environment"]["KC_HOSTNAME_BACKCHANNEL_DYNAMIC"], "true")
+        self.assertEqual(keycloak["ports"], ["127.0.0.1:8080:8080"])
+        self.assertIn("--import-realm", str(keycloak["command"]))
+        self.assertIn("./deploy/keycloak/realms:/opt/keycloak/data/import:ro", keycloak["volumes"])
+        self.assertIn("/health/ready", str(keycloak["healthcheck"]["test"]))
+        self.assertIn("/dev/tcp/localhost/9000", str(keycloak["healthcheck"]["test"]))
+        for key in ("KEYCLOAK_WEB_CLIENT_SECRET", "KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET"):
+            self.assertIn("${" + key + ":?", keycloak["environment"][key])
+
+    def test_identity_runtime_contract_is_private_and_issuer_is_browser_reachable(self) -> None:
+        api = self.compose.services["api"]["environment"]
+        web = self.compose.services["web"]["environment"]
+        self.assertEqual(api.get("Authentication__Issuer"), "http://localhost:8080/realms/expense-tracker")
+        self.assertEqual(api["Authentication__MetadataAddress"], "http://keycloak:8080/realms/expense-tracker/.well-known/openid-configuration")
+        self.assertEqual(api["Authentication__Audience"], "expense-tracker-api")
+        self.assertEqual(api["KeycloakAdmin__ClientId"], "expense-tracker-session-admin")
+        self.assertIn("${KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET:?", api["KeycloakAdmin__ClientSecret"])
+        self.assertNotIn("OIDC_CLIENT_SECRET", api)
+        self.assertNotIn("REDIS_URL", api)
+        self.assertFalse(any("KEYCLOAK_WEB_CLIENT_SECRET" in value for value in api.values()))
+        self.assertEqual(web["OIDC_ISSUER"], "http://localhost:8080/realms/expense-tracker")
+        self.assertEqual(web["OIDC_DISCOVERY_URL"], "http://keycloak:8080/realms/expense-tracker/.well-known/openid-configuration")
+        self.assertEqual(web["OIDC_CLIENT_ID"], "expense-tracker-web")
+        self.assertEqual(web["OIDC_REDIRECT_URI"], "http://localhost:3000/auth/callback")
+        self.assertIn("${KEYCLOAK_WEB_CLIENT_SECRET:?", web["OIDC_CLIENT_SECRET"])
+        self.assertEqual(web["APP_ORIGIN"], "http://localhost:3000")
+        self.assertIn("${SESSION_ENCRYPTION_KEY:?", web["SESSION_ENCRYPTION_KEY"])
+        self.assertNotIn("SESSION_ENCRYPTION_KEY", api)
+        self.assertIn("@redis:6379", web["REDIS_URL"])
+        self.assertFalse(any(key.startswith("KeycloakAdmin__") for key in web))
+        self.assertFalse(any("KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET" in value for value in web.values()))
+        self.assertFalse(any(key.startswith("NEXT_PUBLIC_") for key in web))
 
     def test_local_compose_exposes_development_openapi_without_changing_image_default(self) -> None:
         self.assertEqual(self.raw["services"]["api"]["environment"].get("ASPNETCORE_ENVIRONMENT"), "Development")
