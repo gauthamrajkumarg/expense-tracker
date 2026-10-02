@@ -352,9 +352,19 @@ export function createSessionStore(env: NodeJS.ProcessEnv): SessionStore {
   // node-redis requires an error listener. Raw connection errors can contain secrets.
   client.on("error", () => {});
   let connecting: Promise<unknown> | undefined;
+  const connect = async () => {
+    // connectTimeout covers TCP only. Destroy also rejects pending HELLO/AUTH
+    // and client metadata commands, settling the shared initialization promise.
+    const deadline = setTimeout(() => client.destroy(), 5_000);
+    try {
+      await client.connect();
+    } finally {
+      clearTimeout(deadline);
+    }
+  };
   const connected = async () => {
     if (!client.isReady) {
-      connecting ??= client.connect().finally(() => {
+      connecting ??= connect().finally(() => {
         connecting = undefined;
       });
       await connecting;
