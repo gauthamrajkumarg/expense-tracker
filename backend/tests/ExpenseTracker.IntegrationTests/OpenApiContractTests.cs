@@ -19,6 +19,7 @@ public sealed class OpenApiContractTests
 
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var root = document.RootElement;
+        Assert.False(root.GetProperty("paths").TryGetProperty("/", out _));
         var operation = root.GetProperty("paths").GetProperty("/api/status").GetProperty("get");
         Assert.Equal("GetApiStatus", operation.GetProperty("operationId").GetString());
 
