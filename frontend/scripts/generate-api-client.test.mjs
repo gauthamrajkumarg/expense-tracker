@@ -173,6 +173,15 @@ describe("API contract generation", () => {
     expect(calls[0].options.env.MongoDb__DatabaseName).toBe(
       "openapi-generation",
     );
+    expect(calls[0].options.env.Authentication__Issuer).toBe(
+      "https://openapi-generation.invalid/realms/expense-tracker",
+    );
+    expect(calls[0].options.env.Authentication__MetadataAddress).toBe(
+      "https://openapi-generation.invalid/realms/expense-tracker/.well-known/openid-configuration",
+    );
+    expect(calls[0].options.env.Authentication__Audience).toBe(
+      "expense-tracker-api",
+    );
     expect(process.env.MongoDb__ConnectionString).toBe(prior);
     expect(calls[1].file).toBe(process.execPath);
     expect(calls[1].args[0]).toBe(paths.generatorCli);

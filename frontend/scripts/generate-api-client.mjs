@@ -196,6 +196,11 @@ export async function runContractGeneration(options = {}) {
             ...toolEnvironment(),
             MongoDb__ConnectionString: designTimeUri,
             MongoDb__DatabaseName: "openapi-generation",
+            Authentication__Issuer:
+              "https://openapi-generation.invalid/realms/expense-tracker",
+            Authentication__MetadataAddress:
+              "https://openapi-generation.invalid/realms/expense-tracker/.well-known/openid-configuration",
+            Authentication__Audience: "expense-tracker-api",
           },
           shell: false,
         },

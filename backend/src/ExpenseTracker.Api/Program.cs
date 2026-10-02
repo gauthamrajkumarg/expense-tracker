@@ -1,3 +1,4 @@
+using ExpenseTracker.Api.Authentication;
 using ExpenseTracker.Api.Contracts;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Infrastructure;
@@ -12,6 +13,7 @@ builder.Configuration
 
 builder.AddServiceDefaults();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddHealthChecks()
     .AddCheck<MongoDbHealthCheck>(
         "mongodb",
@@ -20,6 +22,9 @@ builder.Services.AddHealthChecks()
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())
 {

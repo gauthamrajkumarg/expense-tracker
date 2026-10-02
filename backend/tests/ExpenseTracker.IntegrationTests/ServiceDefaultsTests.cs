@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using ExpenseTracker.Application.Abstractions;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -13,6 +14,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using OpenTelemetry;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Trace;
@@ -210,7 +213,10 @@ public sealed class ServiceDefaultsTests
                 var values = new Dictionary<string, string?>
                 {
                     ["MongoDb:ConnectionString"] = "mongodb://localhost:27017",
-                    ["MongoDb:DatabaseName"] = "expense_tracker_test"
+                    ["MongoDb:DatabaseName"] = "expense_tracker_test",
+                    ["Authentication:Issuer"] = TestApiFactory.Issuer,
+                    ["Authentication:MetadataAddress"] = $"{TestApiFactory.MetadataIssuer}/.well-known/openid-configuration",
+                    ["Authentication:Audience"] = TestApiFactory.Audience
                 };
                 if (overrides is not null)
                 {
@@ -235,6 +241,9 @@ public sealed class ServiceDefaultsTests
             {
                 services.RemoveAll<IDataStoreReadiness>();
                 services.AddSingleton<IDataStoreReadiness>(new HealthyDataStore());
+                services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+                    options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(
+                        new OpenIdConnectConfiguration { Issuer = TestApiFactory.Issuer }));
                 if (spanProcessor is not null)
                 {
                     services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(spanProcessor));
