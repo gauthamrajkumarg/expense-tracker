@@ -3,6 +3,8 @@ import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 import { vi } from "vitest";
 afterEach(cleanup);
-vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-  () => null,
-);
+if (typeof HTMLCanvasElement !== "undefined") {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    () => null,
+  );
+}

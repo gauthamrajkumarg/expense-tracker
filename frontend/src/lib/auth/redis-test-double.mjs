@@ -102,7 +102,12 @@ export class MemoryRedis {
     if (lauxlib.luaL_dostring(state, to_luastring(script)) !== lua.LUA_OK) {
       throw new Error(to_jsstring(lua.lua_tolstring(state, -1)));
     }
-    const result = lua.lua_tonumber(state, -1);
+    const result =
+      lua.lua_type(state, -1) === lua.LUA_TSTRING
+        ? to_jsstring(lua.lua_tolstring(state, -1))
+        : lua.lua_type(state, -1) === lua.LUA_TBOOLEAN
+          ? lua.lua_toboolean(state, -1)
+          : lua.lua_tonumber(state, -1);
     lua.lua_close(state);
     return result;
   }

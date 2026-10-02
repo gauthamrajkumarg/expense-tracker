@@ -342,7 +342,7 @@ export class RedisSessionStore implements SessionStore {
   }
 }
 
-export function createSessionStore(env: NodeJS.ProcessEnv): SessionStore {
+export function createAuthRedis(env: NodeJS.ProcessEnv): SessionRedis {
   const config = readAuthConfig(env);
   const client = createClient({
     url: config.redisUrl,
@@ -371,17 +371,20 @@ export function createSessionStore(env: NodeJS.ProcessEnv): SessionStore {
     }
     return client;
   };
-  return new RedisSessionStore(
-    {
-      get: async (key) =>
-        (await connected())
-          .withAbortSignal(AbortSignal.timeout(5_000))
-          .get(key),
-      eval: async (script, options) =>
-        (await connected())
-          .withAbortSignal(AbortSignal.timeout(5_000))
-          .eval(script, options),
-    },
-    { realm: config.realm, encryptionKey: config.encryptionKey },
-  );
+  return {
+    get: async (key) =>
+      (await connected()).withAbortSignal(AbortSignal.timeout(5_000)).get(key),
+    eval: async (script, options) =>
+      (await connected())
+        .withAbortSignal(AbortSignal.timeout(5_000))
+        .eval(script, options),
+  };
+}
+
+export function createSessionStore(env: NodeJS.ProcessEnv): SessionStore {
+  const config = readAuthConfig(env);
+  return new RedisSessionStore(createAuthRedis(env), {
+    realm: config.realm,
+    encryptionKey: config.encryptionKey,
+  });
 }
