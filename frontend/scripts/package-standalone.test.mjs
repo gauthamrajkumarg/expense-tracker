@@ -6,43 +6,55 @@ import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 
 import { packageStandalone } from "./package-standalone.mjs";
+import { authEnv } from "../src/test/auth-env.ts";
 
 describe("standalone packaging", () => {
-  it("rejects missing configuration before importing the packaged server", async () => {
-    const outputDirectory = await mkdtemp(join(tmpdir(), "standalone-config-"));
-    let child;
-    try {
-      await writeFile(
-        join(outputDirectory, "package.json"),
-        JSON.stringify({ type: "module" }),
+  it.each(["API_BASE_URL", "OIDC_CLIENT_SECRET", "SESSION_ENCRYPTION_KEY"])(
+    "rejects missing %s before importing the packaged server",
+    async (setting) => {
+      const outputDirectory = await mkdtemp(
+        join(tmpdir(), "standalone-config-"),
       );
-      await writeFile(
-        join(outputDirectory, "server.js"),
-        'console.log("server imported");',
-      );
-      await packageStandalone(outputDirectory);
-      const env = { ...process.env };
-      delete env.API_BASE_URL;
-      child = spawn(process.execPath, ["standalone-bootstrap.mjs"], {
-        cwd: outputDirectory,
-        env,
-      });
-      let output = "";
-      child.stdout.on("data", (data) => {
-        output += data;
-      });
-      child.stderr.on("data", (data) => {
-        output += data;
-      });
-      const code = await new Promise((resolve) => child.once("close", resolve));
-      expect(code).not.toBe(0);
-      expect(output).toContain("API_BASE_URL");
-      expect(output).not.toContain("server imported");
-    } finally {
-      if (child && child.exitCode === null) child.kill("SIGKILL");
-      await rm(outputDirectory, { recursive: true, force: true });
-    }
-  });
+      let child;
+      try {
+        await writeFile(
+          join(outputDirectory, "package.json"),
+          JSON.stringify({ type: "module" }),
+        );
+        await writeFile(
+          join(outputDirectory, "server.js"),
+          'console.log("server imported");',
+        );
+        await packageStandalone(outputDirectory);
+        const env = {
+          ...process.env,
+          ...authEnv,
+          API_BASE_URL: "http://api:5000",
+        };
+        delete env[setting];
+        child = spawn(process.execPath, ["standalone-bootstrap.mjs"], {
+          cwd: outputDirectory,
+          env,
+        });
+        let output = "";
+        child.stdout.on("data", (data) => {
+          output += data;
+        });
+        child.stderr.on("data", (data) => {
+          output += data;
+        });
+        const code = await new Promise((resolve) =>
+          child.once("close", resolve),
+        );
+        expect(code).not.toBe(0);
+        expect(output).toContain(setting);
+        expect(output).not.toContain("server imported");
+      } finally {
+        if (child && child.exitCode === null) child.kill("SIGKILL");
+        await rm(outputDirectory, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("runs the packaged start contract with manual signal mode before import and shutdown", async () => {
     const outputDirectory = await mkdtemp(join(tmpdir(), "standalone-only-"));
@@ -82,6 +94,7 @@ process.on("message", (message) => {
         cwd: outputDirectory,
         env: {
           ...process.env,
+          ...authEnv,
           API_BASE_URL: "http://api:5000",
           STANDALONE_TEST_EVENTS: eventFile,
         },

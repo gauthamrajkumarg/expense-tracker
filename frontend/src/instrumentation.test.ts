@@ -4,6 +4,7 @@ import { trace } from "@opentelemetry/api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { register } from "./instrumentation";
+import { authEnv } from "./test/auth-env";
 import {
   installTelemetryShutdownHandlers,
   resolveServiceName,
@@ -28,11 +29,22 @@ describe("register", () => {
   });
 
   it("starts the Node runtime without Collector configuration", async () => {
+    for (const [name, value] of Object.entries(authEnv))
+      vi.stubEnv(name, value);
     vi.stubEnv("NEXT_RUNTIME", "nodejs");
     vi.stubEnv("API_BASE_URL", "http://api:5000");
     vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "");
 
     await expect(register()).resolves.toBeUndefined();
+  });
+
+  it("rejects missing authentication settings before Node startup", async () => {
+    for (const [name, value] of Object.entries(authEnv))
+      vi.stubEnv(name, value);
+    vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    vi.stubEnv("API_BASE_URL", "http://api:5000");
+    vi.stubEnv("OIDC_CLIENT_SECRET", undefined);
+    await expect(register()).rejects.toThrow(/OIDC_CLIENT_SECRET/);
   });
 
   it.each([undefined, "", " ", "http://user:private-password@api:5000"])(

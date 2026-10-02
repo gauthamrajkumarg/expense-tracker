@@ -1,1 +1,5 @@
-export { readServerConfig } from "../../server-config.mjs";
+export {
+  readServerConfig,
+  readAuthConfig,
+  isLocalHttpOrigin,
+} from "../../server-config.mjs";
