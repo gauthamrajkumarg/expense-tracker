@@ -22,6 +22,59 @@ public sealed class GlobalLogoutAdapterTests
     });
 
     [Theory]
+    [InlineData("token")]
+    [InlineData("logout")]
+    public async Task KeycloakSanitizesNonCancellationFaultsAfterRequestCancellation(string phase)
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var handler = new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith($"/{phase}", StringComparison.Ordinal))
+            {
+                cancellation.Cancel();
+                return Task.FromException<HttpResponseMessage>(new IOException("private-dependency-content@example.test"));
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent("{\"access_token\":\"backend-only-access-token\"}") });
+        });
+        using var client = new HttpClient(handler);
+        var revoker = new KeycloakSessionRevoker(client, Settings);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => revoker.RevokeAllAsync(Identity, cancellation.Token));
+
+        Assert.Null(error.InnerException);
+        Assert.DoesNotContain("private-dependency-content@example.test", error.ToString());
+    }
+
+    [Theory]
+    [InlineData("token")]
+    [InlineData("logout")]
+    public async Task KeycloakPropagatesGenuineCancellationWithASafeExceptionChain(string phase)
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var handler = new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith($"/{phase}", StringComparison.Ordinal))
+            {
+                cancellation.Cancel();
+                return Task.FromException<HttpResponseMessage>(new OperationCanceledException(
+                    "private-dependency-content@example.test", new IOException("private-inner-content"), cancellation.Token));
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent("{\"access_token\":\"backend-only-access-token\"}") });
+        });
+        using var client = new HttpClient(handler);
+        var revoker = new KeycloakSessionRevoker(client, Settings);
+
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => revoker.RevokeAllAsync(Identity, cancellation.Token));
+
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.Null(error.InnerException);
+        Assert.DoesNotContain("private-dependency-content@example.test", error.ToString());
+        Assert.DoesNotContain("private-inner-content", error.ToString());
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.NoContent)]
     [InlineData(HttpStatusCode.NotFound)]
     public async Task KeycloakUsesOnlyBackendClientCredentialsAndRetriesMissingSessions(HttpStatusCode logoutStatus)

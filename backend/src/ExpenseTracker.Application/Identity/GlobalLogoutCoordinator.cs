@@ -17,7 +17,12 @@ public sealed class GlobalLogoutCoordinator(IIdentitySessionRevoker identitySess
             cancellationToken.ThrowIfCancellationRequested();
             await revoke();
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Even cancellation exceptions can retain private dependency messages/inner errors.
+            throw new OperationCanceledException("Session revocation was cancelled.", cancellationToken);
+        }
+        catch (Exception)
         {
             // Dependency exception messages can contain credentials or session content.
             throw new GlobalLogoutException(category);

@@ -50,7 +50,11 @@ public sealed class KeycloakSessionRevoker(HttpClient client, IOptions<KeycloakA
                 throw new InvalidOperationException();
             }
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("Identity session revocation was cancelled.", cancellationToken);
+        }
+        catch (Exception)
         {
             throw new InvalidOperationException("Identity session revocation failed.");
         }

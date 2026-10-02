@@ -7,7 +7,9 @@ using System.Security.Claims;
 using System.Text.Json;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Application.Identity;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -20,6 +22,47 @@ namespace ExpenseTracker.IntegrationTests;
 public sealed class GlobalLogoutTests
 {
     private const string Endpoint = "/api/account/sessions/revoke-all";
+
+    [Theory]
+    [InlineData("keycloak")]
+    [InlineData("redis")]
+    public async Task CancelledRequestFaultsKeepOperationalLogsAndExceptionChainsSafe(string dependency)
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var logs = new LogoutTestLogProvider();
+        var revokers = new InterruptingRevokers(dependency, () =>
+        {
+            cancellation.Cancel();
+            return new IOException("private-dependency-content@example.test");
+        });
+        using var factory = new TestApiFactory().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IIdentitySessionRevoker>();
+            services.RemoveAll<IWebSessionRevoker>();
+            services.AddSingleton<IIdentitySessionRevoker>(revokers);
+            services.AddSingleton<IWebSessionRevoker>(revokers);
+            services.AddSingleton<IStartupFilter>(new RequestCancellationStartupFilter(cancellation.Token));
+            services.AddLogging(logging => logging.AddProvider(logs));
+        }));
+        using var client = factory.CreateClient();
+        Authenticate(client, "owner-42");
+
+        try
+        {
+            using var response = await client.PostAsync(Endpoint, null);
+            Assert.DoesNotContain("private-dependency-content@example.test", await response.Content.ReadAsStringAsync());
+        }
+        catch (Exception error) when (error is OperationCanceledException or HttpRequestException or IOException)
+        {
+            // Once the request is aborted, response writing may itself be cancelled.
+            Assert.DoesNotContain("private-dependency-content@example.test", error.ToString());
+        }
+
+        Assert.Contains(logs.Messages, message => message.Contains("CorrelationId:", StringComparison.Ordinal)
+            && message.Contains($"Category: {dependency}", StringComparison.Ordinal));
+        Assert.All(logs.Messages, message => Assert.DoesNotContain("private-dependency-content@example.test", message));
+        Assert.Equal(dependency == "keycloak" ? new[] { "keycloak" } : new[] { "keycloak", "redis" }, revokers.Calls);
+    }
 
     [Theory]
     [InlineData("KeycloakAdmin:BaseUrl", "http://identity.example.test")]
@@ -142,6 +185,19 @@ public sealed class GlobalLogoutTests
             [new Claim("sub", subject)], DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(15),
             new SigningCredentials(TestApiFactory.SigningKey, SecurityAlgorithms.RsaSha256));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
+    }
+
+    private sealed class RequestCancellationStartupFilter(CancellationToken cancellationToken) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, nextMiddleware) =>
+            {
+                context.RequestAborted = cancellationToken;
+                await nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 }
 
