@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "Expense Tracker",
+    "slug": "expense-tracker",
+    "version": "0.1.0",
+    "scheme": "expensetracker",
+    "ios": {
+      "bundleIdentifier": "com.expensetracker.mobile"
+    },
+    "android": {
+      "package": "com.expensetracker.mobile"
+    },
+    "plugins": ["expo-secure-store", "expo-web-browser"]
+  }
+}
