@@ -98,8 +98,8 @@
       "tmpfs": ["/tmp:rw,nosuid,nodev,size=64m"],
       "init": true,
       "healthcheck": {
-        "test": ["CMD-SHELL", "curl --fail --silent --show-error http://127.0.0.1:5000/health >/dev/null"],
-        "interval": "10s", "timeout": "5s", "start_period": "20s", "retries": 5
+        "test": ["CMD-SHELL", "curl --fail --silent --show-error --max-time 6 http://127.0.0.1:5000/health >/dev/null"],
+        "interval": "10s", "timeout": "7s", "start_period": "20s", "retries": 5
       },
       "stop_grace_period": "15s"
     },
@@ -126,8 +126,8 @@
       "tmpfs": ["/tmp:rw,nosuid,nodev,size=64m", "/app/.next/cache:rw,nosuid,nodev,size=64m"],
       "init": true,
       "healthcheck": {
-        "test": ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"],
-        "interval": "10s", "timeout": "5s", "start_period": "20s", "retries": 5
+        "test": ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready', {signal: AbortSignal.timeout(6000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"],
+        "interval": "10s", "timeout": "7s", "start_period": "20s", "retries": 5
       },
       "stop_grace_period": "15s"
     },

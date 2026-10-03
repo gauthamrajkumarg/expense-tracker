@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using ExpenseTracker.Application.Abstractions;
+using ExpenseTracker.Api.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -246,6 +247,9 @@ public sealed class ServiceDefaultsTests
             {
                 services.RemoveAll<IDataStoreReadiness>();
                 services.AddSingleton<IDataStoreReadiness>(new HealthyDataStore());
+                services.RemoveAll<AuthenticationReadinessHealthCheck>();
+                services.AddSingleton<AuthenticationReadinessHealthCheck>(provider => new(
+                    new HttpClient(new TestApiFactory.ReadinessHandler()), provider.GetRequiredService<IConfiguration>()));
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
                     options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(
                         new OpenIdConnectConfiguration { Issuer = TestApiFactory.Issuer }));

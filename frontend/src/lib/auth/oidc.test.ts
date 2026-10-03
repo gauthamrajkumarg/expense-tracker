@@ -10,6 +10,59 @@ const callback = (state: string) =>
   );
 
 describe("server OIDC protocol", () => {
+  it("uses fresh private-authority keys and accepts only registered private logout redirects", async () => {
+    const provider = providerFixture();
+    for (const name of [
+      "token_endpoint",
+      "jwks_uri",
+      "end_session_endpoint",
+    ] as const)
+      provider.metadata[name] = provider.metadata[name].replace(
+        "localhost",
+        "keycloak",
+      );
+    const client = createOidcClient(authEnv, provider.fetcher);
+    await client.ready();
+    const login = await client.begin("/");
+    provider.setLogin(login.url);
+    const session = await client.complete(
+      callback(login.transaction.state),
+      login.transaction,
+    );
+    await expect(client.logout(session)).resolves.toBeUndefined();
+    provider.metadata.issuer = "https://evil.test";
+    await expect(client.ready()).rejects.toThrow("Authentication failed");
+    provider.metadata.issuer = authEnv.OIDC_ISSUER;
+    await expect(client.ready()).resolves.toBeUndefined();
+    expect(
+      provider.calls.every(
+        (call) => call.url.origin === "http://keycloak:8080",
+      ),
+    ).toBe(true);
+  });
+  it.each(["empty", "redirect", "malformed"])(
+    "fails closed for %s signing keys",
+    async (kind) => {
+      const provider = providerFixture();
+      const fetcher: typeof fetch = (input, init) => {
+        if (String(input).endsWith("/certs"))
+          return Promise.resolve(
+            kind === "empty"
+              ? Response.json({ keys: [] })
+              : kind === "redirect"
+                ? new Response(null, {
+                    status: 302,
+                    headers: { location: "https://evil.test" },
+                  })
+                : Response.json({ keys: [{ kty: "RSA" }] }),
+          );
+        return provider.fetcher(input, init);
+      };
+      await expect(createOidcClient(authEnv, fetcher).ready()).rejects.toThrow(
+        "Authentication failed",
+      );
+    },
+  );
   const setup = async () => {
     const provider = providerFixture();
     const client = createOidcClient(authEnv, provider.fetcher);

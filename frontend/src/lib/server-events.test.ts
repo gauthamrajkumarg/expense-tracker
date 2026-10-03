@@ -3,6 +3,55 @@ import { describe, expect, it } from "vitest";
 import { normalizeServerEvent } from "./server-events";
 
 describe("normalizeServerEvent", () => {
+  it("exports only bounded auth operation, category and duration", () => {
+    expect(
+      normalizeServerEvent({
+        type: "auth.operation",
+        operation: "refresh",
+        category: "success",
+        durationMs: 12.5,
+        token: "private-token",
+        cookie: "private-cookie",
+        subject: "private-subject",
+        state: "private-state",
+        email: "private-email",
+      }),
+    ).toEqual({
+      name: "auth.operation",
+      attributes: {
+        component: "web",
+        operation: "refresh",
+        category: "success",
+        duration_ms: 12.5,
+      },
+    });
+    for (const durationMs of [-1, Infinity, NaN, 300001]) {
+      expect(
+        normalizeServerEvent({
+          type: "auth.operation",
+          operation: "refresh",
+          category: "success",
+          durationMs,
+        }),
+      ).toBeUndefined();
+    }
+    expect(
+      normalizeServerEvent({
+        type: "auth.operation",
+        operation: "private-code",
+        category: "success",
+        durationMs: 1,
+      }),
+    ).toBeUndefined();
+    expect(
+      normalizeServerEvent({
+        type: "auth.operation",
+        operation: "refresh",
+        category: "private-body",
+        durationMs: 1,
+      }),
+    ).toBeUndefined();
+  });
   it("keeps only the allowlisted fields for a proxy failure", () => {
     const normalized = normalizeServerEvent({
       type: "api.proxy.failure",

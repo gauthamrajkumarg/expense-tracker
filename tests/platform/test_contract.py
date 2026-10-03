@@ -82,7 +82,7 @@ class PlatformContractTests(unittest.TestCase):
         self.assertIn("3000:3000", services["web"]["ports"])
         self.assertIn("5000:5000", services["api"]["ports"])
         self.assertIn("/health", str(services["api"]["healthcheck"]["test"]))
-        self.assertIn("http://127.0.0.1:3000/", str(services["web"]["healthcheck"]["test"]))
+        self.assertIn("http://127.0.0.1:3000/health/ready", str(services["web"]["healthcheck"]["test"]))
         collector = services["otel-collector"]
         self.assertIn("4317", str(collector["ports"]))
         self.assertIn("4318", str(collector["ports"]))

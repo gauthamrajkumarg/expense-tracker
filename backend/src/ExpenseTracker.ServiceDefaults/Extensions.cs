@@ -67,6 +67,7 @@ public static class Extensions
             .ConfigureResource(resource => resource.AddService(serviceName))
             .WithMetrics(metrics =>
             {
+                metrics.AddMeter("ExpenseTracker.Authentication");
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()

@@ -33,18 +33,20 @@ dotnet run --project backend/src/ExpenseTracker.AppHost --launch-profile http
 
 Open the Aspire dashboard URL printed by the AppHost. It may include a local access token, so do not share the URL. Wait until PostgreSQL, Redis, Keycloak, MongoDB, API, and web are running. The fixed local service URLs are:
 
-| Service | URL | Meaning |
-| --- | --- | --- |
-| Web | http://localhost:3000/ | Next.js is serving the UI |
-| Keycloak | http://localhost:8080/ | Development identity server and admin console |
-| Realm discovery | http://localhost:8080/realms/expense-tracker/.well-known/openid-configuration | Browser-reachable issuer and provider metadata |
-| API liveness | http://localhost:5000/alive | API process responds, even if MongoDB is unavailable |
-| API readiness | http://localhost:5000/health | API can authenticate and ping MongoDB |
-| API status | http://localhost:5000/api/status | API route responds; it does not by itself prove MongoDB connectivity |
-| API OpenAPI | http://localhost:5000/openapi/v1.json | Authoritative development HTTP contract |
-| Web API proxy | http://localhost:3000/api/status | Same-origin web routing reaches the API |
+| Service         | URL                                                                           | Meaning                                                              |
+| --------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Web             | http://localhost:3000/                                                        | Next.js is serving the UI                                            |
+| Keycloak        | http://localhost:8080/                                                        | Development identity server and admin console                        |
+| Realm discovery | http://localhost:8080/realms/expense-tracker/.well-known/openid-configuration | Browser-reachable issuer and provider metadata                       |
+| API liveness    | http://localhost:5000/alive                                                   | Process responds independently of external services                  |
+| API readiness   | http://localhost:5000/health                                                  | API can authenticate and ping MongoDB                                |
+| API status      | http://localhost:5000/api/status                                              | API route responds; it does not by itself prove MongoDB connectivity |
+| API OpenAPI     | http://localhost:5000/openapi/v1.json                                         | Authoritative development HTTP contract                              |
+| Web liveness    | http://localhost:3000/health/live                                             | Web process responds independently of external services              |
+| Web readiness   | http://localhost:3000/health/ready                                            | Redis and exact-issuer OIDC metadata/JWKS work                       |
+| Web API proxy   | http://localhost:3000/api/status                                              | Requires an authenticated server session; signed out returns 401     |
 
-To prove the API-to-Mongo path, request `/health` and expect HTTP 200, then compare the direct and proxied `/api/status` responses. A failed `/health` with a healthy `/alive` points to MongoDB connectivity or authentication. Use the dashboard to inspect service state and traces; the application continues running if telemetry export is unavailable.
+Request API `/health` and web `/health/ready` and expect HTTP 200, then sign in before checking the protected proxied `/api/status`. Failed readiness with healthy liveness points to MongoDB, provider metadata/JWKS or web Redis dependencies. Probes use bounded fresh checks and fixed safe responses. Use the dashboard to inspect service state and traces; telemetry export availability does not gate the application. See the [authentication operating guide](authentication.md) for exact login/logout, provider smoke and native-device acceptance.
 
 Press Ctrl+C in the AppHost terminal to stop its resources gracefully. The `mongodb-data`, `keycloak-postgres-data`, and `redis-data` named volumes persist across normal stops. PostgreSQL owns Keycloak identities; Redis uses append-only persistence with an every-second fsync and may lose the latest second of writes on an abrupt host failure. Remove volumes only when you deliberately want to discard their local data.
 
@@ -61,16 +63,16 @@ docker compose ps
 
 Compose publishes these ports:
 
-| Compose service | Host port | Purpose |
-| --- | --- | --- |
-| `web` | 3000 | Next.js UI and same-origin `/api` proxy |
-| `api` | 5000 | API HTTP routes and health probes |
-| `mongodb` | None | Internal database connection only |
-| `keycloak-postgres` | None | Internal identity database only |
-| `redis` | None | Internal authenticated web-session store only |
-| `keycloak` | 127.0.0.1:8080 | Browser login, discovery, and development admin console |
-| `otel-collector` | 127.0.0.1:4317 | Local OTLP gRPC receiver |
-| `otel-collector` | 127.0.0.1:4318 | Local OTLP HTTP receiver |
+| Compose service     | Host port      | Purpose                                                 |
+| ------------------- | -------------- | ------------------------------------------------------- |
+| `web`               | 3000           | Next.js UI and same-origin `/api` proxy                 |
+| `api`               | 5000           | API HTTP routes and health probes                       |
+| `mongodb`           | None           | Internal database connection only                       |
+| `keycloak-postgres` | None           | Internal identity database only                         |
+| `redis`             | None           | Internal authenticated web-session store only           |
+| `keycloak`          | 127.0.0.1:8080 | Browser login, discovery, and development admin console |
+| `otel-collector`    | 127.0.0.1:4317 | Local OTLP gRPC receiver                                |
+| `otel-collector`    | 127.0.0.1:4318 | Local OTLP HTTP receiver                                |
 
 The three named data volumes preserve application data, identity data, and web sessions. Keycloak waits for PostgreSQL readiness; API waits for MongoDB and Keycloak; web waits for API, Redis, and Keycloak. Keycloak readiness checks the private management endpoint at port 9000 using Bash TCP support because its image has no curl. That port is not published in Compose. Redis readiness requires an authenticated `PING`. The `otel-collector` is independent and non-blocking for app startup.
 
@@ -78,17 +80,17 @@ Both models mount `deploy/keycloak/realms` read-only and import the realm on ini
 
 The issuer remains `http://localhost:8080/realms/expense-tracker`, matching browser login and the web callback `http://localhost:3000/auth/callback`. Compose processes reach discovery and administration at `http://keycloak:8080`; Keycloak's dynamic backchannel setting supplies internal token/JWKS endpoints while preserving the public issuer and browser authorization endpoint. Aspire resolves those server endpoints from the resource model. Always open the web UI at `localhost`, rather than another host alias, so the callback/origin contract agrees.
 
-API receives `Authentication__Issuer`, `Authentication__MetadataAddress`, `Authentication__Audience`, and `KeycloakAdmin__BaseUrl/Realm/ClientId/ClientSecret`. Web receives `OIDC_ISSUER`, `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, `APP_ORIGIN`, `REDIS_URL`, and `SESSION_ENCRYPTION_KEY`. The session-administration credential belongs only to API; web's OIDC secret and Redis connection belong only to web. This step supplies orchestration settings; later authentication tasks implement their consumers and dependency-aware readiness routes.
+API receives `Authentication__Issuer`, `Authentication__MetadataAddress`, `Authentication__Audience`, `KeycloakAdmin__BaseUrl/Realm/ClientId/ClientSecret` and the private Redis connection for global logout. Web receives `OIDC_ISSUER`, `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, `APP_ORIGIN`, `REDIS_URL`, and `SESSION_ENCRYPTION_KEY`. The session-administration credential belongs only to API; web's OIDC secret belongs only to web. API's ordinary bearer validation/readiness does not query Redis. Both applications implement dependency-aware readiness while preserving independent liveness.
 
 Compose explicitly runs the API in `Development` so the direct `/openapi/v1.json` endpoint is available, matching Aspire. The reusable API image still defaults to `Production`; use this Compose file only for local development.
 
-Check health and routing with `curl -fsS http://localhost:5000/alive`, `curl -fsS http://localhost:5000/health`, `curl -fsS http://localhost:5000/api/status`, and `curl -fsS http://localhost:3000/api/status`. Inspect bounded logs with:
+Check health and routing with `curl -fsS http://localhost:5000/alive`, `curl -fsS http://localhost:5000/health`, `curl -fsS http://localhost:5000/api/status`, and `curl -fsS http://localhost:3000/health/ready`. The web `/api/status` requires a real signed-in cookie and normally returns 401 to a signed-out client. Inspect bounded logs privately with:
 
 ```bash
 docker compose logs --tail 80 mongodb keycloak-postgres redis keycloak api web otel-collector
 ```
 
-The Collector debug exporter writes accepted telemetry to its logs; look for trace export records after requesting the application. Collector failure affects observability, not API or web readiness. A failed MongoDB health check usually means bad credentials or database startup; an API `/alive` success with `/health` failure means the API is up but MongoDB is not ready; a healthy API with failing web or `/api/status` proxy points to the web server or its `API_BASE_URL`; healthy services with no Collector trace export point to telemetry configuration or the exporter. Check `docker compose ps` before reading the relevant service's logs. Logs can contain sensitive operational data, so review them before sharing.
+The Collector debug exporter writes accepted telemetry to its logs; look for trace export records after requesting the application. Collector failure affects observability, not API or web readiness. An API `/alive` success with `/health` failure means MongoDB or exact-issuer provider metadata/JWKS is unavailable; a healthy API with failing web readiness points to Redis or the web provider settings. A signed-in proxy failure can also indicate `API_BASE_URL`. Healthy services with no Collector trace export point to telemetry configuration or the exporter. Check `docker compose ps` before reading the relevant service's logs. Never share raw provider bodies, cookies, bearer values, subjects or callback queries; automated diagnostics emit only fixed categories.
 
 If identity startup fails, check PostgreSQL readiness and private credentials, then Keycloak logs and realm discovery. A Redis health failure points to its password or persistence storage. Keycloak must be healthy before API/web can start. Avoid printing a fully rendered Compose configuration using real `.env` secrets, since it contains expanded credentials.
 
@@ -105,7 +107,7 @@ docker compose down
 Run platform contracts with `python -m unittest discover tests/platform -v` and AppHost contracts with `dotnet test backend/tests/ExpenseTracker.AppHost.Tests/ExpenseTracker.AppHost.Tests.csproj`. The Python Compose rendering gate explicitly skips locally if Docker is absent and requires Docker in CI; source contracts do not prove container startup. With Docker available, also run `docker compose --env-file .env.example config --quiet` and the isolated end-to-end smoke:
 
 ```bash
-python scripts/smoke_local_platform.py --project-name expense-tracker-local-smoke --timeout-seconds 180 --remove-volumes
+python scripts/smoke_local_platform.py --project-name expense-tracker-local-smoke --timeout-seconds 600 --remove-volumes
 ```
 
-The smoke uses the ignored `.env`, checks the web, API readiness, proxy, and Collector trace export, then removes only its project resources. Stop the normal Compose project first because both publish ports 3000, 5000, and 8080. `--remove-volumes` is safe here only because the project name is dedicated to the disposable smoke run. Full identity-login and persistence smoke coverage is added in the authentication verification task.
+The complete smoke uses disposable ignored `.env` settings and checks live/ready routes, authenticated web login/proxy/refresh/current logout/global logout, Redis cleanup and cross-user preservation, native provider callback, refresh/disable invalidation, identity persistence, dependency outage/recovery and sanitized telemetry. It removes only its project resources. Stop the normal Compose project first because both publish ports 3000, 5000, and 8080. `--remove-volumes` is safe here only because the project name is dedicated to the disposable smoke run. Raw service logs are inspected privately and never printed as failure artifacts. The [authentication operating guide](authentication.md) distinguishes cached-image automatic tests, forced live mode, unavailable prerequisites and remaining physical-device acceptance.

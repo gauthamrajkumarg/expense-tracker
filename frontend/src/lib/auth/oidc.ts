@@ -3,6 +3,8 @@ import * as oidc from "openid-client";
 import { readAuthConfig, isLocalHttpOrigin } from "../../config/server";
 import { publicRequestUrl, safeReturnTo } from "./csrf";
 import type { AuthSession } from "./types";
+import { logServerEvent } from "../server-events";
+import { createPublicKey, type JsonWebKey } from "node:crypto";
 
 export interface LoginTransaction {
   state: string;
@@ -34,18 +36,30 @@ export class OidcUnavailableError extends Error {
 export function createOidcClient(
   env: Record<string, string | undefined>,
   fetcher: typeof fetch = fetch,
-): OidcClient {
+): OidcClient & { ready(signal?: AbortSignal): Promise<void> } {
   const settings = readAuthConfig(env);
   const issuer = settings.issuer.href;
   const endpoint = (suffix: string) =>
     `${issuer}/protocol/openid-connect/${suffix}`;
-  const endpoints = new Set(["auth", "token", "certs", "logout"].map(endpoint));
+  const privateEndpoint = (suffix: string) =>
+    new URL(new URL(endpoint(suffix)).pathname, settings.discoveryUrl.origin)
+      .href;
+  const endpoints = new Set(
+    ["auth", "token", "certs", "logout"].flatMap((suffix) => [
+      endpoint(suffix),
+      privateEndpoint(suffix),
+    ]),
+  );
 
   async function operation<T>(
+    name: "login" | "callback" | "refresh" | "logout" | "readiness",
     signal: AbortSignal | undefined,
     work: (config: oidc.Configuration, transport: typeof fetch) => Promise<T>,
   ): Promise<T> {
     let providerUnavailable = false;
+    const started = performance.now();
+    let category: "success" | "invalid_credentials" | "dependency_unavailable" =
+      "success";
     try {
       const deadline = AbortSignal.timeout(5_000);
       const operationSignal = signal
@@ -85,7 +99,7 @@ export function createOidcClient(
         if (
           response.status >= 300 &&
           response.status < 400 &&
-          url.href !== endpoint("logout")
+          ![endpoint("logout"), privateEndpoint("logout")].includes(url.href)
         ) {
           await response.body?.cancel();
           throw new Error("Invalid provider response");
@@ -119,17 +133,34 @@ export function createOidcClient(
       if (
         metadata.issuer !== issuer ||
         metadata.authorization_endpoint !== endpoint("auth") ||
-        metadata.token_endpoint !== endpoint("token") ||
-        metadata.jwks_uri !== endpoint("certs") ||
-        metadata.end_session_endpoint !== endpoint("logout")
+        ![endpoint("token"), privateEndpoint("token")].includes(
+          metadata.token_endpoint ?? "",
+        ) ||
+        ![endpoint("certs"), privateEndpoint("certs")].includes(
+          metadata.jwks_uri ?? "",
+        ) ||
+        ![endpoint("logout"), privateEndpoint("logout")].includes(
+          metadata.end_session_endpoint ?? "",
+        )
       )
         throw new Error("Invalid provider metadata");
       return await work(config, transport);
     } catch (error) {
+      category =
+        providerUnavailable || error instanceof OidcUnavailableError
+          ? "dependency_unavailable"
+          : "invalid_credentials";
       // Never retain dependency causes: they may contain credentials/response bodies.
       if (providerUnavailable || error instanceof OidcUnavailableError)
         throw new OidcUnavailableError();
       throw new Error("Authentication failed");
+    } finally {
+      logServerEvent({
+        type: "auth.operation",
+        operation: name,
+        category,
+        durationMs: performance.now() - started,
+      });
     }
   }
   function tokenSession(
@@ -166,8 +197,47 @@ export function createOidcClient(
     };
   }
   return {
+    ready: (signal) =>
+      operation("readiness", signal, async (_config, transport) => {
+        const response = await transport(endpoint("certs"));
+        if (response.status !== 200) throw new Error("Invalid keys");
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error("Invalid keys");
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > 65_536) throw new Error("Invalid keys");
+            chunks.push(value);
+          }
+        } finally {
+          await reader.cancel().catch(() => {});
+        }
+        const keys = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+          keys?: JsonWebKey[];
+        };
+        if (
+          !Array.isArray(keys.keys) ||
+          !keys.keys.some((key) => {
+            try {
+              return (
+                key.kty === "RSA" &&
+                (!key.use || key.use === "sig") &&
+                createPublicKey({ key, format: "jwk" }).asymmetricKeyType ===
+                  "rsa"
+              );
+            } catch {
+              return false;
+            }
+          })
+        )
+          throw new Error("Invalid keys");
+      }),
     begin: (returnTo, signal) =>
-      operation(signal, async (config) => {
+      operation("login", signal, async (config) => {
         const transaction: LoginTransaction = {
           state: oidc.randomState(),
           nonce: oidc.randomNonce(),
@@ -190,7 +260,7 @@ export function createOidcClient(
         return { transaction, url };
       }),
     complete: (request, transaction) =>
-      operation(request.signal, async (config) => {
+      operation("callback", request.signal, async (config) => {
         const url = publicRequestUrl(request, settings.appOrigin.href, env);
         if (
           request.method !== "GET" ||
@@ -228,7 +298,7 @@ export function createOidcClient(
         return tokenSession(tokens);
       }),
     refresh: (session, signal) =>
-      operation(signal, async (config) => {
+      operation("refresh", signal, async (config) => {
         if (session.issuer !== issuer || session.realm !== settings.realm)
           throw new Error("Invalid identity");
         return tokenSession(
@@ -237,7 +307,7 @@ export function createOidcClient(
         );
       }),
     logout: (session, signal) =>
-      operation(signal, async (config, transport) => {
+      operation("logout", signal, async (config, transport) => {
         if (session.issuer !== issuer || session.realm !== settings.realm)
           throw new Error("Invalid identity");
         const url = oidc.buildEndSessionUrl(config);

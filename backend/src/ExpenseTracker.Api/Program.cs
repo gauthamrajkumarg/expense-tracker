@@ -16,7 +16,12 @@ builder.AddServiceDefaults();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddAccountSessionRateLimiting();
+// Dedicated transport: no redirects, retries, credential logging or cached readiness.
+builder.Services.AddSingleton(services => new AuthenticationReadinessHealthCheck(
+    new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    { Timeout = TimeSpan.FromSeconds(5) }, services.GetRequiredService<IConfiguration>()));
 builder.Services.AddHealthChecks()
+    .AddCheck<AuthenticationReadinessHealthCheck>("authentication", timeout: TimeSpan.FromSeconds(5))
     .AddCheck<MongoDbHealthCheck>(
         "mongodb",
         failureStatus: HealthStatus.Unhealthy,

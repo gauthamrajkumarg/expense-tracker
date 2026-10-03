@@ -53,12 +53,24 @@ public static class AuthenticationExtensions
                 };
                 options.Events = new JwtBearerEvents
                 {
+                    OnMessageReceived = context =>
+                    {
+                        AuthenticationTelemetry.Start(context.HttpContext);
+                        return Task.CompletedTask;
+                    },
+                    OnAuthenticationFailed = context =>
+                    {
+                        AuthenticationTelemetry.Complete(context.HttpContext, "invalid_credentials");
+                        return Task.CompletedTask;
+                    },
                     OnTokenValidated = context =>
                     {
                         if (HttpCurrentUser.GetIdentity(context.Principal) is null)
                         {
                             context.Fail("An authenticated issuer and subject are required.");
+                            AuthenticationTelemetry.Complete(context.HttpContext, "invalid_credentials");
                         }
+                        else AuthenticationTelemetry.Complete(context.HttpContext, "success");
                         return Task.CompletedTask;
                     }
                 };

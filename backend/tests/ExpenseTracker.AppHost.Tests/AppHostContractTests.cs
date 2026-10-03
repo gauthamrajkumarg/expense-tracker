@@ -36,6 +36,10 @@ public sealed class AppHostContractTests
                 .Select(probe => (probe.Type, probe.Path)));
 #pragma warning restore ASPIREPROBES001
         Assert.NotEmpty(web.Annotations.OfType<HealthCheckAnnotation>());
+#pragma warning disable ASPIREPROBES001
+        Assert.Equal(new[] { (ProbeType.Liveness, "/health/live"), (ProbeType.Readiness, "/health/ready") },
+            web.Annotations.OfType<EndpointProbeAnnotation>().OrderBy(probe => probe.Path).Select(probe => (probe.Type, probe.Path)));
+#pragma warning restore ASPIREPROBES001
         Assert.Contains(api.Annotations.OfType<EndpointAnnotation>(), endpoint =>
             endpoint.Name == "http" && endpoint.Port == 5000);
         Assert.Contains(web.Annotations.OfType<EndpointAnnotation>(), endpoint =>

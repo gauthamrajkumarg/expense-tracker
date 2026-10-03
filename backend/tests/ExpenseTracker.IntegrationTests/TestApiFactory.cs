@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using ExpenseTracker.Application.Abstractions;
+using ExpenseTracker.Api.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -60,6 +61,9 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<IDataStoreReadiness>();
             services.AddSingleton<IDataStoreReadiness>(new TestReadiness(readiness));
+            services.RemoveAll<AuthenticationReadinessHealthCheck>();
+            services.AddSingleton<AuthenticationReadinessHealthCheck>(provider => new(
+                new HttpClient(new ReadinessHandler()), provider.GetRequiredService<IConfiguration>()));
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {
                 // Replace only external discovery; preserve the runtime token-validation rules.
@@ -71,7 +75,7 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         });
     }
 
-    private sealed class ProtectedEndpointStartupFilter : IStartupFilter
+    internal sealed class ProtectedEndpointStartupFilter : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
@@ -88,6 +92,18 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
     private sealed class TestReadiness(Func<CancellationToken, Task<bool>> check) : IDataStoreReadiness
     {
         public Task<bool> CheckAsync(CancellationToken cancellationToken) => check(cancellationToken);
+    }
+
+    internal sealed class ReadinessHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var rsa = SigningKey.Rsa.ExportParameters(false);
+            var body = request.RequestUri!.AbsolutePath.EndsWith("/certs", StringComparison.Ordinal)
+                ? System.Text.Json.JsonSerializer.Serialize(new { keys = new[] { new { kty = "RSA", kid = SigningKey.KeyId, use = "sig", n = Base64UrlEncoder.Encode(rsa.Modulus!), e = Base64UrlEncoder.Encode(rsa.Exponent!) } } })
+                : System.Text.Json.JsonSerializer.Serialize(new { issuer = Issuer, jwks_uri = $"{Issuer}/protocol/openid-connect/certs" });
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
     }
 }
 

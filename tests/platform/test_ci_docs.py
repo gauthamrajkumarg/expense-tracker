@@ -89,7 +89,7 @@ class PlatformCiDocsTests(unittest.TestCase):
             "docker build -f backend/Dockerfile",
             "docker build -f frontend/Dockerfile",
             "--entrypoint id",
-            "--timeout-seconds 180",
+            "--timeout-seconds 600",
             "--remove-volumes",
             "--project-name expense-tracker-ci",
             "down --remove-orphans --volumes",
@@ -236,7 +236,7 @@ class PlatformCiDocsTests(unittest.TestCase):
         ):
             self.assertIn(fragment, runbook)
         self.assertRegex(runbook, r"(?i)destructive.*--volumes|--volumes.*destructive")
-        self.assertIn("| Compose service | Host port | Purpose |", runbook)
+        self.assertRegex(runbook, r"\|\s*Compose service\s*\|\s*Host port\s*\|\s*Purpose\s*\|")
         for port in ("3000", "5000", "4317", "4318"):
             self.assertRegex(runbook, rf"(?m)^\|[^\n]*\b{port}\b[^\n]*\|$")
 

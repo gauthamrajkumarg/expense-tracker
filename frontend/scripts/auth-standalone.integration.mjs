@@ -51,6 +51,19 @@ test(
       for (let attempt = 0; attempt < 100 && !ready && !exited; attempt++)
         await delay(100);
       assert.ok(ready, "standalone server must become ready");
+      const live = await fetch(`${origin}/health/live`);
+      assert.equal(live.status, 200);
+      assert.deepEqual(await live.json(), { status: "live" });
+      assert.equal(live.headers.get("cache-control"), "no-store");
+      const started = Date.now();
+      const dependencies = await fetch(`${origin}/health/ready`);
+      assert.equal(dependencies.status, 503);
+      assert.deepEqual(await dependencies.json(), { status: "unavailable" });
+      assert.equal(dependencies.headers.get("cache-control"), "no-store");
+      assert.ok(
+        Date.now() - started < 7_000,
+        "dependency failure must be bounded",
+      );
       const session = await fetch(`${origin}/auth/session`);
       assert.equal(session.status, 200);
       assert.deepEqual(await session.json(), { authenticated: false });

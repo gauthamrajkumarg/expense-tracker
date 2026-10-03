@@ -169,16 +169,16 @@ Backend contract changes and regenerated definitions belong in the same pull req
 
 ## Data ownership
 
-MongoDB is the system of record. Collections are owned by the backend and are not accessed directly by the frontend.
+MongoDB is the expense-domain system of record. PostgreSQL is owned by Keycloak for identities/credentials/clients; Redis holds encrypted web sessions. Collections are owned by the backend and are not accessed directly by the frontend.
 
 Initial collections are expected to include:
 
-- users
+- user-owned expense profiles (no passwords or identity-provider credentials)
 - categories
 - transactions
 - budgets
 
-Every user-owned record includes a user identifier. Repository queries must scope by the authenticated user so object identifiers alone never grant access.
+Every user-owned record uses the immutable authenticated `(issuer, subject)` identity. Email and username are not ownership keys. Repository queries must scope by that identity so object identifiers alone never grant access. The browser uses an opaque HttpOnly cookie; its server-only BFF attaches a validated bearer to the protected API. Expo uses a public client with system-browser S256 PKCE and refresh-only SecureStore. Global logout revokes Keycloak before indexed Redis sessions; issued access tokens remain valid until natural expiry, capped at 15 minutes.
 
 ## Configuration
 
@@ -202,7 +202,7 @@ Required server configuration must be validated at startup. Secrets and server-o
 
 ## Observability
 
-The API should produce structured logs with request correlation identifiers. Health checks should distinguish application liveness from dependency readiness when deployment needs require it.
+OpenTelemetry exports bounded authentication duration/category without tokens, cookies, callback parameters, credentials, email, raw subjects or provider bodies. API `/alive` and web `/health/live` are dependency-independent; API `/health` checks MongoDB plus exact provider metadata/JWKS and web `/health/ready` checks Redis plus OIDC. Fresh checks fail closed with safe 503 responses and five-second authentication deadlines. Ordinary API token validation remains independent of Redis. Collector failure does not gate readiness. See the [authentication operating guide](runbooks/authentication.md) for orchestration, persistence, recovery and remaining physical-device acceptance.
 
 ## Evolution rules
 

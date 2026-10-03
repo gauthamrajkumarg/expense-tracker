@@ -2,9 +2,9 @@
 
 A privacy-first cross-border personal-finance application for freelancers and remote workers.
 
-## Sprint 0 status
+## Authentication foundation
 
-Sprint 0 provides a local full-stack skeleton: Next.js web, ASP.NET Core API, authenticated MongoDB, and OpenTelemetry. The Aspire AppHost is the primary development entry point; Docker Compose is a portable fallback.
+The application includes Keycloak authentication for the Next.js BFF and Expo mobile client, PostgreSQL identity persistence, encrypted Redis browser sessions, ASP.NET Core JWT validation and global logout. Aspire is the primary development entry point; Docker Compose is the portable fallback. The [authentication operating guide](docs/runbooks/authentication.md) covers private settings, login, revocation, readiness and exact automated/manual acceptance limits.
 
 ## Repository layout
 
@@ -27,15 +27,13 @@ Install these tools before starting local development:
 
 ## Start locally
 
-From a fresh clone, set the AppHost MongoDB credentials in .NET user secrets, then run:
+From a fresh clone, set all eight private AppHost parameters listed in the [local platform runbook](docs/runbooks/local-platform.md#prerequisites-and-private-settings), then run:
 
 ```bash
-dotnet user-secrets set "Parameters:mongodb-username" "local_user" --project backend/src/ExpenseTracker.AppHost
-dotnet user-secrets set "Parameters:mongodb-password" "choose-a-private-password" --project backend/src/ExpenseTracker.AppHost
 dotnet run --project backend/src/ExpenseTracker.AppHost --launch-profile http
 ```
 
-Replace the example password with a private value. Open the Aspire dashboard URL printed in the terminal, then the web app at http://localhost:3000/. API readiness at http://localhost:5000/health proves MongoDB connectivity. Stop with Ctrl+C. See the [local platform runbook](docs/runbooks/local-platform.md) for health checks, troubleshooting, telemetry, and the Compose fallback.
+Open the Aspire dashboard URL printed in the terminal, then the web app at http://localhost:3000/. API `/health` verifies MongoDB plus fresh exact-issuer metadata/JWKS; web `/health/ready` verifies Redis and OIDC. Process liveness remains dependency-independent. Stop with Ctrl+C. See the [local platform runbook](docs/runbooks/local-platform.md) for telemetry and the Compose fallback.
 
 ## API contract workflow
 

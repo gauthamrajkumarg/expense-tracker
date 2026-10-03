@@ -70,7 +70,7 @@ var api = builder.AddProject<Projects.ExpenseTracker_Api>("api")
     .WaitFor(keycloak);
 #pragma warning restore ASPIREPROBES001
 
-#pragma warning disable ASPIREJAVASCRIPT001
+#pragma warning disable ASPIREJAVASCRIPT001, ASPIREPROBES001
 builder.AddJavaScriptApp("web", "../../../frontend", "dev")
     .WithNpm(installCommand: "ci")
     .WithHttpEndpoint(port: 3000, env: "PORT")
@@ -89,11 +89,12 @@ builder.AddJavaScriptApp("web", "../../../frontend", "dev")
     .WithEnvironment("APP_ORIGIN", "http://localhost:3000")
     .WithEnvironment("REDIS_URL", redis.Resource.UriExpression)
     .WithEnvironment("SESSION_ENCRYPTION_KEY", sessionEncryptionKey)
-    .WithHttpHealthCheck("/")
+    .WithHttpProbe(ProbeType.Liveness, "/health/live")
+    .WithHttpProbe(ProbeType.Readiness, "/health/ready")
     .WaitFor(api)
     .WaitFor(redis)
     .WaitFor(keycloak);
-#pragma warning restore ASPIREJAVASCRIPT001
+#pragma warning restore ASPIREJAVASCRIPT001, ASPIREPROBES001
 
 builder.Build().Run();
 
