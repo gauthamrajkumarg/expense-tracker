@@ -1,10 +1,49 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createAuthSession } from "./auth-session";
 import { createAuthConfig } from "../config/auth";
 import { config, metadata, tokens, fixture, deferred } from "../test/fixtures";
 
 describe("native authentication", () => {
+  it("discards browser preparation completed after logout without opening it", async () => {
+    const f = fixture();
+    const preparation = deferred<typeof f.request>();
+    f.browser.createRequest.mockReturnValue(preparation.promise);
+    const auth = createAuthSession(config, f);
+    const login = auth.signIn().catch(() => null);
+    await vi.waitFor(() => expect(f.browser.createRequest).toHaveBeenCalled());
+    await auth.signOut();
+    preparation.resolve(f.request);
+    await login;
+    await vi.waitFor(() => expect(f.request.cancel).toHaveBeenCalled());
+    expect(f.request.prompt).not.toHaveBeenCalled();
+    expect(f.readCredential()).toBeNull();
+  });
+  it("bounds browser preparation and discards its late completion", async () => {
+    const f = fixture();
+    const preparation = deferred<typeof f.request>();
+    f.browser.createRequest.mockReturnValue(preparation.promise);
+    const auth = createAuthSession({ ...config, browserTimeoutMs: 10 }, f);
+    await expect(auth.signIn()).rejects.toThrow(
+      "Sign in could not be completed.",
+    );
+    preparation.resolve(f.request);
+    await vi.waitFor(() => expect(f.request.cancel).toHaveBeenCalled());
+    expect(f.request.prompt).not.toHaveBeenCalled();
+    expect(f.readCredential()).toBeNull();
+  });
+  it("retires failed deletion after a fenced successful replacement login", async () => {
+    const f = fixture();
+    const auth = createAuthSession(config, f);
+    await auth.signIn();
+    f.storage.remove.mockRejectedValueOnce(new Error("locked"));
+    await auth.signOut().catch(() => {});
+    await auth.signIn();
+    await auth.initialize();
+    expect(f.readCredential()).toBe("refresh.test");
+    expect(await auth.getAccessToken()).toBe("access.test");
+    expect(auth.getSnapshot().signedIn).toBe(true);
+  });
   it("reports uncertain local deletion separately from remote provider failure", async () => {
     const f = fixture();
     const auth = createAuthSession(config, f);
@@ -123,15 +162,25 @@ describe("native authentication", () => {
     expect(f.readCredential()).toBeNull();
     expect(await auth.getAccessToken()).toBeNull();
   });
-  it("cancels a pending system browser immediately when signing out", async () => {
+  it("fences pending browser credentials on logout even when dismissal cannot settle the prompt", async () => {
     const f = fixture();
-    f.request.prompt.mockImplementation(() => new Promise(() => {}));
+    const prompt = deferred<{ type: string; url: string }>();
+    f.request.prompt.mockReturnValue(prompt.promise);
     const auth = createAuthSession(config, f);
     const login = auth.signIn().catch(() => null);
     await new Promise((r) => setTimeout(r, 1));
     await auth.signOut();
     expect(f.request.cancel).toHaveBeenCalled();
-    await login.catch(() => null);
+    prompt.resolve({
+      type: "success",
+      url: `${config.redirectUri}?code=late&state=random-state`,
+    });
+    await login;
+    expect(f.readCredential()).toBeNull();
+    expect(await auth.getAccessToken()).toBeNull();
+    expect(
+      f.network.mock.calls.some(([input]) => String(input).endsWith("/token")),
+    ).toBe(false);
   });
   it("retries failed secure deletion without restoring the old credential", async () => {
     const f = fixture();

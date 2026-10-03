@@ -3,6 +3,7 @@ import type {
   AuthDependencies,
   AuthSession,
   AuthSnapshot,
+  BrowserRequest,
   Discovery,
 } from "./types";
 import {
@@ -154,6 +155,8 @@ export function createAuthSession(
       if (epoch === generation) await storage.set(value.refresh);
     });
     if (epoch !== generation) return null;
+    // A fenced successful write replaces the credential whose deletion failed.
+    deletionPending = false;
     access = value.access;
     refresh = value.refresh;
     idToken = value.id ?? idToken;
@@ -277,43 +280,64 @@ export function createAuthSession(
       try {
         const metadata = await discover();
         if (epoch !== generation) throw new SafeRequestError();
-        const request = await browser.createRequest(
-          {
-            clientId: config.clientId,
-            redirectUri: config.redirectUri,
-            responseType: "code",
-            usePKCE: true,
-            codeChallengeMethod: "S256",
-            scopes: ["openid"],
-          },
-          metadata,
-        );
-        if (
-          !request.state ||
-          !request.codeVerifier ||
-          request.codeVerifier.length < 43 ||
-          request.codeVerifier.length > 128 ||
-          !/^[A-Za-z0-9._~-]+$/.test(request.codeVerifier) ||
-          request.codeChallengeMethod !== "S256" ||
-          !request.codeChallenge
-        )
-          throw new SafeRequestError();
-        let result: Awaited<ReturnType<typeof request.prompt>>;
+        const controller = new AbortController();
+        controllers.add(controller);
+        let prepared: BrowserRequest | undefined;
+        let outcome: {
+          request: BrowserRequest;
+          codeVerifier: string;
+          result: Awaited<ReturnType<BrowserRequest["prompt"]>>;
+        };
         try {
-          const controller = new AbortController();
-          controllers.add(controller);
-          try {
-            result = await bounded(
-              () => request.prompt(),
-              config.browserTimeoutMs,
-              controller.signal,
-            );
-          } finally {
-            controllers.delete(controller);
-          }
+          outcome = await bounded(
+            async (signal) => {
+              if (epoch !== generation || signal.aborted)
+                throw new SafeRequestError();
+              const request = (prepared = await browser.createRequest(
+                {
+                  clientId: config.clientId,
+                  redirectUri: config.redirectUri,
+                  responseType: "code",
+                  usePKCE: true,
+                  codeChallengeMethod: "S256",
+                  scopes: ["openid"],
+                },
+                metadata,
+              ));
+              try {
+                if (epoch !== generation || signal.aborted)
+                  throw new SafeRequestError();
+                if (
+                  !request.state ||
+                  !request.codeVerifier ||
+                  request.codeVerifier.length < 43 ||
+                  request.codeVerifier.length > 128 ||
+                  !/^[A-Za-z0-9._~-]+$/.test(request.codeVerifier) ||
+                  request.codeChallengeMethod !== "S256" ||
+                  !request.codeChallenge
+                )
+                  throw new SafeRequestError();
+                // No asynchronous preparation may occur between this fence and launch.
+                if (epoch !== generation || signal.aborted)
+                  throw new SafeRequestError();
+                return {
+                  request,
+                  codeVerifier: request.codeVerifier,
+                  result: await request.prompt(),
+                };
+              } finally {
+                // Also discard preparation that finishes after the deadline/logout.
+                request.cancel();
+              }
+            },
+            config.browserTimeoutMs,
+            controller.signal,
+          );
         } finally {
-          request.cancel();
+          controllers.delete(controller);
+          prepared?.cancel();
         }
+        const { request, result, codeVerifier } = outcome;
         if (epoch !== generation || result.type !== "success" || !result.url)
           throw new SafeRequestError();
         const url = new URL(result.url);
@@ -346,7 +370,7 @@ export function createAuthSession(
             client_id: config.clientId,
             redirect_uri: config.redirectUri,
             code,
-            code_verifier: request.codeVerifier,
+            code_verifier: codeVerifier,
           }),
           false,
         );
