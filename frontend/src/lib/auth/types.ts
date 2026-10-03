@@ -20,7 +20,18 @@ export interface SessionStore {
     sessionId: string,
     expectedVersion: number,
     session: AuthSession,
+    refreshOwner?: string,
   ): Promise<AuthSession>;
+  acquireRefresh(
+    sessionId: string,
+    expectedVersion: number,
+  ): Promise<string | null>;
+  releaseRefresh(sessionId: string, owner: string): Promise<void>;
+  deleteIfVersion(
+    sessionId: string,
+    expectedVersion: number,
+    owner: string,
+  ): Promise<boolean>;
   rotate(
     sessionId: string,
     expectedVersion: number,

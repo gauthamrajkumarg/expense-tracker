@@ -167,6 +167,31 @@ describe("server OIDC protocol", () => {
       provider.calls.filter((call) => call.url.pathname.endsWith("/logout")),
     ).toHaveLength(0);
   });
+  it("canonicalizes an authenticated wildcard-listener callback to the registered public URL", async () => {
+    const provider = providerFixture();
+    const client = createOidcClient(
+      { ...authEnv, HOSTNAME: "0.0.0.0", PORT: "3000" },
+      provider.fetcher,
+    );
+    const login = await client.begin("/");
+    provider.setLogin(login.url);
+    const request = new Request(
+      callback(login.transaction.state).url.replace(
+        "localhost:3000",
+        "0.0.0.0:3000",
+      ),
+      { headers: { host: "localhost:3000" } },
+    );
+    expect((await client.complete(request, login.transaction)).subject).toBe(
+      "user-a",
+    );
+    const exchange = provider.calls.find((call) =>
+      call.url.pathname.endsWith("/token"),
+    )!;
+    expect(
+      new URLSearchParams(String(exchange.init.body)).get("redirect_uri"),
+    ).toBe(authEnv.OIDC_REDIRECT_URI);
+  });
   it("sanitizes redirects and token dependency errors without retrying", async () => {
     const { provider, client, login } = await setup();
     provider.failTokens();

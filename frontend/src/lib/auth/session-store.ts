@@ -39,8 +39,26 @@ const CREATE = `
 const UPDATE = `
   local current = redis.call('GET', KEYS[1])
   if not current or current ~= ARGV[1] then return 0 end
+  if #KEYS > 1 and redis.call('GET', KEYS[2]) ~= ARGV[4] then return 0 end
   redis.call('SET', KEYS[1], ARGV[2], 'PXAT', ARGV[3])
   return 1
+`;
+const REFRESH_CLAIM = `
+  if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+  if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
+  redis.call('SET', KEYS[2], ARGV[2], 'PXAT', ARGV[3]) return 1
+`;
+const REFRESH_RELEASE = `
+  if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+  redis.call('DEL', KEYS[1]) return 1
+`;
+const DELETE_VERSION = `
+  local current = redis.call('GET', KEYS[1])
+  if not current or current ~= ARGV[1] then return 0 end
+  if redis.call('GET', KEYS[3]) ~= ARGV[3] then return 0 end
+  redis.call('DEL', KEYS[1])
+  redis.call('SREM', KEYS[2], ARGV[2])
+  redis.call('DEL', KEYS[3]) return 1
 `;
 const ROTATE = `
   local current = redis.call('GET', KEYS[1])
@@ -103,6 +121,9 @@ export class RedisSessionStore implements SessionStore {
   }
   private userKey(subject: string): string {
     return `auth:${this.options.realm}:user:${subject}:sessions`;
+  }
+  private refreshKey(id: string): string {
+    return `${this.sessionKey(id)}:refresh`;
   }
   private validate(session: AuthSession): void {
     if (
@@ -253,7 +274,10 @@ export class RedisSessionStore implements SessionStore {
     id: string,
     expectedVersion: number,
     session: AuthSession,
+    refreshOwner?: string,
   ): Promise<AuthSession> {
+    if (refreshOwner !== undefined && !IDENTIFIER.test(refreshOwner))
+      throw new SessionConflictError();
     const { raw, record } = await this.replacement(
       id,
       expectedVersion,
@@ -262,7 +286,9 @@ export class RedisSessionStore implements SessionStore {
     if (
       !(await this.run(
         UPDATE,
-        [this.sessionKey(id)],
+        refreshOwner
+          ? [this.sessionKey(id), this.refreshKey(id)]
+          : [this.sessionKey(id)],
         [
           raw,
           encryptSession(
@@ -271,11 +297,63 @@ export class RedisSessionStore implements SessionStore {
             this.sessionKey(id),
           ),
           String(this.expiresAt(record)),
+          ...(refreshOwner ? [refreshOwner] : []),
         ],
       ))
     )
       throw new SessionConflictError();
     return record;
+  }
+  async acquireRefresh(
+    id: string,
+    expectedVersion: number,
+  ): Promise<string | null> {
+    if (
+      !IDENTIFIER.test(id) ||
+      !Number.isSafeInteger(expectedVersion) ||
+      expectedVersion < 1
+    )
+      return null;
+    const raw = await this.get(id);
+    const current = raw && this.decode(raw, id);
+    if (!raw || !current || current.version !== expectedVersion) return null;
+    const owner = randomBytes(32).toString("base64url");
+    return (await this.run(
+      REFRESH_CLAIM,
+      [this.sessionKey(id), this.refreshKey(id)],
+      [
+        raw,
+        owner,
+        String(Math.min(this.now() + 30_000, this.expiresAt(current))),
+      ],
+    ))
+      ? owner
+      : null;
+  }
+  async releaseRefresh(id: string, owner: string): Promise<void> {
+    if (!IDENTIFIER.test(id) || !IDENTIFIER.test(owner)) return;
+    await this.run(REFRESH_RELEASE, [this.refreshKey(id)], [owner]);
+  }
+  async deleteIfVersion(
+    id: string,
+    expectedVersion: number,
+    owner: string,
+  ): Promise<boolean> {
+    if (!IDENTIFIER.test(id) || !IDENTIFIER.test(owner)) return false;
+    const raw = await this.get(id);
+    const current = raw && this.decode(raw, id);
+    if (!raw || !current || current.version !== expectedVersion) return false;
+    return Boolean(
+      await this.run(
+        DELETE_VERSION,
+        [
+          this.sessionKey(id),
+          this.userKey(current.subject),
+          this.refreshKey(id),
+        ],
+        [raw, id, owner],
+      ),
+    );
   }
   async rotate(
     id: string,

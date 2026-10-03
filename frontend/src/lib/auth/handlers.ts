@@ -51,7 +51,7 @@ export async function authLogin(
     const config = readAuthConfig(env);
     if (
       request.method !== "GET" ||
-      !isAppRequest(request, config.appOrigin.href) ||
+      !isAppRequest(request, config.appOrigin.href, env) ||
       request.headers.get("sec-fetch-site") === "cross-site"
     )
       return error(403, "Invalid authentication request");
@@ -90,7 +90,8 @@ export async function authCallback(
   let response: NextResponse;
   let storing = false;
   try {
-    if (!isAppRequest(request, origin)) throw new Error("Invalid callback");
+    if (!isAppRequest(request, origin, env))
+      throw new Error("Invalid callback");
     const handle = loginHandle(request);
     if (!handle) throw new Error("Invalid callback");
     storing = true;
@@ -128,7 +129,7 @@ export async function authSession(
     const config = readAuthConfig(env);
     if (
       request.method !== "GET" ||
-      !isAppRequest(request, config.appOrigin.href)
+      !isAppRequest(request, config.appOrigin.href, env)
     )
       return error(403, "Invalid authentication request");
     const current = await resolveCurrentSession(
@@ -152,7 +153,7 @@ export async function authLogout(
 ): Promise<Response> {
   try {
     const config = readAuthConfig(env);
-    if (!isSameOriginMutation(request, config.appOrigin.href))
+    if (!isSameOriginMutation(request, config.appOrigin.href, env))
       return error(403, "Invalid authentication request");
     const { sessions, oidc } = getAuthServices(env);
     const id = readSessionCookie(request);
@@ -177,7 +178,7 @@ export async function authLogoutAll(
 ): Promise<Response> {
   try {
     const config = readAuthConfig(env);
-    if (!isSameOriginMutation(request, config.appOrigin.href))
+    if (!isSameOriginMutation(request, config.appOrigin.href, env))
       return error(403, "Invalid authentication request");
     const services = getAuthServices(env);
     const current = await resolveCurrentSession(request, env, services);

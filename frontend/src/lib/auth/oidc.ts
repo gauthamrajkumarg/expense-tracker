@@ -1,7 +1,7 @@
 import "server-only";
 import * as oidc from "openid-client";
 import { readAuthConfig, isLocalHttpOrigin } from "../../config/server";
-import { isAppRequest, safeReturnTo } from "./csrf";
+import { publicRequestUrl, safeReturnTo } from "./csrf";
 import type { AuthSession } from "./types";
 
 export interface LoginTransaction {
@@ -191,10 +191,10 @@ export function createOidcClient(
       }),
     complete: (request, transaction) =>
       operation(request.signal, async (config) => {
-        const url = new URL(request.url);
+        const url = publicRequestUrl(request, settings.appOrigin.href, env);
         if (
           request.method !== "GET" ||
-          !isAppRequest(request, settings.appOrigin.href) ||
+          !url ||
           `${url.origin}${url.pathname}` !== settings.redirectUri.href ||
           url.hash ||
           transaction.createdAt > Date.now() ||

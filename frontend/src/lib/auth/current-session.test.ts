@@ -104,7 +104,7 @@ describe("current server session refresh", () => {
   it("clears the browser cookie even when refresh-failure Redis cleanup is unavailable", async () => {
     const { sessions, request, oidc, refresh } = await setup();
     refresh.mockRejectedValueOnce(new Error("private-provider-detail"));
-    vi.spyOn(sessions, "delete").mockRejectedValueOnce(
+    vi.spyOn(sessions, "deleteIfVersion").mockRejectedValueOnce(
       new Error("private-redis-detail"),
     );
     expect(

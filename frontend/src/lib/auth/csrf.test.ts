@@ -72,4 +72,52 @@ describe("auth request boundaries", () => {
       ),
     ).toBe(false);
   });
+  it("accepts only the configured public Host for Next's configured wildcard listener", () => {
+    const listener = { HOSTNAME: "0.0.0.0", PORT: "3000" };
+    const request = new Request("http://0.0.0.0:3000/auth/logout", {
+      method: "POST",
+      headers: {
+        host: "localhost:3000",
+        origin: "http://localhost:3000",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+    expect(isAppRequest(request, "http://localhost:3000", listener)).toBe(true);
+    expect(
+      isSameOriginMutation(request, "http://localhost:3000", listener),
+    ).toBe(true);
+    expect(
+      isAppRequest(
+        new Request(request.url, {
+          headers: { host: "evil.test", "x-forwarded-host": "localhost:3000" },
+        }),
+        "http://localhost:3000",
+        listener,
+      ),
+    ).toBe(false);
+    expect(
+      isAppRequest(
+        new Request("http://evil.test/auth/session", {
+          headers: { host: "localhost:3000" },
+        }),
+        "http://localhost:3000",
+        listener,
+      ),
+    ).toBe(false);
+    expect(
+      isAppRequest(request, "http://localhost:3000", {
+        HOSTNAME: "localhost",
+        PORT: "3000",
+      }),
+    ).toBe(false);
+    expect(
+      isAppRequest(
+        new Request("http://0.0.0.0:4000/auth/session", {
+          headers: { host: "localhost:3000" },
+        }),
+        "http://localhost:3000",
+        listener,
+      ),
+    ).toBe(false);
+  });
 });

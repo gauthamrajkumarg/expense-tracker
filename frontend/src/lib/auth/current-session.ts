@@ -1,4 +1,5 @@
 import "server-only";
+import { setTimeout as delay } from "node:timers/promises";
 import { NextResponse } from "next/server";
 import { readAuthConfig } from "../../config/server";
 import {
@@ -61,23 +62,60 @@ export async function resolveCurrentSession(
         value.realm === session.realm &&
         value.accessTokenExpiresAt > Date.now() + RENEW_BEFORE;
       if (fresh(session)) return session;
-      try {
-        const replacement = await oidc.refresh(session, request.signal);
+      const waitUntil = Date.now() + 10_000;
+      let mayRefresh = true;
+      while (Date.now() < waitUntil) {
         request.signal.throwIfAborted();
-        return await sessions.update(id, session.version, replacement);
-      } catch (error) {
-        // A concurrent process may have won CAS or used the single-use refresh
-        // credential. Only a newer, sufficiently fresh record can authenticate.
-        const winner = await sessions.read(id).catch(() => null);
-        if (winner && winner.version > session.version && fresh(winner))
-          return winner;
-        if (!(error instanceof SessionConflictError) || winner) {
-          // Redis may also be unavailable during cleanup. The browser still
-          // loses its cookie and no stale token is returned in that case.
-          await sessions.delete(id).catch(() => undefined);
+        const owner = mayRefresh
+          ? await sessions.acquireRefresh(id, session.version)
+          : null;
+        if (owner) {
+          try {
+            const replacement = await oidc.refresh(session, request.signal);
+            request.signal.throwIfAborted();
+            // Polling readers may slide the same version. Retry only our own
+            // validated result while the atomic update still proves lease ownership.
+            for (let attempt = 0; attempt < 3; attempt++) {
+              try {
+                return await sessions.update(
+                  id,
+                  session.version,
+                  replacement,
+                  owner,
+                );
+              } catch (error) {
+                if (!(error instanceof SessionConflictError)) throw error;
+                const winner = await sessions.read(id);
+                if (!winner) return null;
+                if (winner.version > session.version && fresh(winner))
+                  return winner;
+                if (winner.version !== session.version) throw error;
+              }
+            }
+            throw new SessionConflictError();
+          } catch {
+            const winner = await sessions.read(id).catch(() => null);
+            if (winner && winner.version > session.version && fresh(winner))
+              return winner;
+            // Cleanup must prove both ciphertext/version and current lease in
+            // one Lua operation. Explicit/global logout still delete unconditionally.
+            const removed = await sessions
+              .deleteIfVersion(id, session.version, owner)
+              .catch(() => true);
+            if (removed) return null;
+            mayRefresh = false;
+          } finally {
+            await sessions.releaseRefresh(id, owner).catch(() => undefined);
+          }
         }
-        return null;
+        const winner = await sessions.read(id);
+        if (!winner) return null;
+        if (winner.version > session.version && fresh(winner)) return winner;
+        await delay(25, undefined, { signal: request.signal });
       }
+      // A live owner may still be committing. Fail closed but preserve the
+      // cookie for retry rather than deleting an in-flight cross-instance winner.
+      throw new SessionConflictError();
     })().finally(() => pending!.delete(id));
     pending.set(id, resolution);
   }
