@@ -54,6 +54,46 @@ test(
       const session = await fetch(`${origin}/auth/session`);
       assert.equal(session.status, 200);
       assert.deepEqual(await session.json(), { authenticated: false });
+      const page = await fetch(origin);
+      assert.equal(page.status, 200);
+      const html = await page.text();
+      assert.ok(
+        html.includes("Checking account"),
+        "page includes the account controls without private session props",
+      );
+      assert.ok(
+        !/synthetic-test-only|private-api|et_session=|accessToken|refreshToken/.test(
+          html,
+        ),
+      );
+      const proxy = await fetch(`${origin}/api/status`, {
+        headers: {
+          authorization: "synthetic-forged-bearer",
+          "x-user-id": "another-user",
+        },
+      });
+      assert.equal(proxy.status, 401);
+      assert.deepEqual(await proxy.json(), {
+        error: "Authentication required",
+      });
+      assert.equal(proxy.headers.get("cache-control"), "no-store");
+      const stale = await fetch(`${origin}/api/status`, {
+        headers: { cookie: "et_session=malformed" },
+      });
+      assert.equal(stale.status, 401);
+      assert.ok(stale.headers.get("set-cookie").includes("Max-Age=0"));
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+        const hostile = await fetch(`${origin}/api/status`, {
+          method,
+          headers: { origin: "http://evil.test" },
+        });
+        assert.equal(hostile.status, 403);
+        const legitimate = await fetch(`${origin}/api/status`, {
+          method,
+          headers: { origin, "sec-fetch-site": "same-origin" },
+        });
+        assert.equal(legitimate.status, 401);
+      }
       const logout = await fetch(`${origin}/auth/logout`, {
         method: "POST",
         redirect: "manual",

@@ -18,6 +18,7 @@ interface CurrentSession {
   session: AuthSession | null;
 }
 const cookieDecisions = new WeakMap<Request, string | null>();
+const unavailableRequests = new WeakSet<Request>();
 const refreshing = new WeakMap<
   SessionStore,
   Map<string, Promise<AuthSession | null>>
@@ -128,14 +129,24 @@ export async function getValidAccessToken(
   request: Request,
   env: NodeJS.ProcessEnv,
 ): Promise<string | null> {
+  unavailableRequests.delete(request);
   try {
     return (
       (await resolveCurrentSession(request, env, getAuthServices(env))).session
         ?.accessToken ?? null
     );
   } catch {
+    unavailableRequests.add(request);
     return null;
   }
+}
+
+// Consume only a fixed retry classification. No exception or session data leaves
+// this server-only, request-scoped boundary; terminal failures remain null/401.
+export function consumeSessionUnavailable(request: Request): boolean {
+  const unavailable = unavailableRequests.has(request);
+  unavailableRequests.delete(request);
+  return unavailable;
 }
 
 // The API proxy must apply this to its returned response after token resolution.
