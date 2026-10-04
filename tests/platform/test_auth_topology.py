@@ -154,6 +154,37 @@ class AuthenticationTopologyTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             smoke._restore_dependency("keycloak", None)
 
+    def test_smoke_browser_receives_readiness_result_after_provider_timeout(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from scripts.auth_topology import AuthSmokeFailure, Browser
+        import threading
+        import time
+
+        class SlowUnavailableHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                time.sleep(5.2)
+                self.send_response(503)
+                self.end_headers()
+
+            def log_message(self, _format, *_args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), SlowUnavailableHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            try:
+                status, _, _ = Browser(time.monotonic() + 7).request(
+                    f"http://127.0.0.1:{server.server_port}/health/ready"
+                )
+            except AuthSmokeFailure:
+                self.fail("smoke client timed out before bounded readiness returned")
+            self.assertEqual(status, 503)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
     def test_mobile_callback_contract_agrees_with_imported_realm(self):
         realm = json.loads((ROOT / "deploy/keycloak/realms/expense-tracker-realm.json").read_text())
         app = json.loads((ROOT / "mobile/app.json").read_text())["expo"]

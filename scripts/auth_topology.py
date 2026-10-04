@@ -57,7 +57,7 @@ class Browser:
         remaining = min(5.0, self.deadline - time.monotonic())
         require(remaining > 0, "request-deadline")
         connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=remaining)
-        operation_deadline = min(self.deadline, time.monotonic() + 5.0)
+        operation_deadline = min(self.deadline, time.monotonic() + 6.0)
         request_headers = dict(headers or {})
         stored = self.cookies.get(parsed.hostname, {})
         if stored:
