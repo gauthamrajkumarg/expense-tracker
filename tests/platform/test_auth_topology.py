@@ -113,6 +113,27 @@ class AuthenticationTopologyTests(unittest.TestCase):
             with self.assertRaisesRegex(AuthSmokeFailure, "primary-operation"):
                 AuthTopologySmoke(object(), credentials, time.monotonic() + 5).run()
 
+    def test_unexpected_topology_error_is_mapped_to_fixed_stage(self):
+        from scripts.auth_topology import AuthSmokeFailure, AuthTopologySmoke
+        from types import SimpleNamespace
+        import time
+
+        class FailingProvider:
+            def __init__(self):
+                self.browser = SimpleNamespace(deadline=0)
+
+            def create_user(self):
+                raise TimeoutError("private infrastructure detail")
+
+            def cleanup(self):
+                return None
+
+        credentials = {"KEYCLOAK_ADMIN_PASSWORD": "private", "KEYCLOAK_WEB_CLIENT_SECRET": "private"}
+        with patch("scripts.auth_topology.Provider", return_value=FailingProvider()):
+            with self.assertRaisesRegex(AuthSmokeFailure, "user-provisioning-stage") as failure:
+                AuthTopologySmoke(object(), credentials, time.monotonic() + 5).run()
+        self.assertNotIn("private infrastructure detail", str(failure.exception))
+
     def test_mobile_callback_contract_agrees_with_imported_realm(self):
         realm = json.loads((ROOT / "deploy/keycloak/realms/expense-tracker-realm.json").read_text())
         app = json.loads((ROOT / "mobile/app.json").read_text())["expo"]

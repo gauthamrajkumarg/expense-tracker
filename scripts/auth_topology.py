@@ -260,6 +260,7 @@ class Provider:
 class AuthTopologySmoke:
     def __init__(self, platform, credentials, deadline):
         self.platform, self.credentials, self.deadline = platform, credentials, deadline
+        self.stage = "provider-bootstrap-stage"
 
     def redis(self, *args):
         result = self.platform._compose("exec", "-T", "redis", "sh", "-ec",
@@ -291,10 +292,20 @@ class AuthTopologySmoke:
         require(not re.search(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|(?:code|state|code_verifier|refresh_token|id_token)=", logs), "telemetry-credential-shape")
 
     def run(self):
+        try:
+            self._run()
+        except AuthSmokeFailure:
+            raise
+        except Exception:
+            raise AuthSmokeFailure(self.stage) from None
+
+    def _run(self):
+        self.stage = "provider-bootstrap-stage"
         provider = Provider("http://localhost:8080", self.credentials["KEYCLOAK_ADMIN_PASSWORD"],
             self.credentials["KEYCLOAK_WEB_CLIENT_SECRET"], self.deadline)
         browsers = []
         try:
+            self.stage = "user-provisioning-stage"
             user, other = provider.create_user(), provider.create_user()
             def login(person):
                 browser = Browser(self.deadline)
@@ -308,6 +319,7 @@ class AuthTopologySmoke:
                 browsers.append(browser)
                 return browser
             # Short-lived tokens drive the real BFF refresh branch immediately.
+            self.stage = "web-current-session-stage"
             provider.admin_call("", "PUT", {"accessTokenLifespan": 30})
             try:
                 current = login(user)
@@ -320,20 +332,24 @@ class AuthTopologySmoke:
             status, _, _ = current.request("http://localhost:3000/auth/logout", "POST", headers={"Origin": "http://localhost:3000"})
             require(status == 303 and self.redis("EXISTS", "auth:expense-tracker:session:" + sid) == "0", "current-logout")
             require(current.json("http://localhost:3000/auth/session") == {"authenticated": False}, "current-signed-out")
+            self.stage = "native-current-session-stage"
             native_current = provider.login_mobile(other)
             provider.logout_mobile(native_current["refresh_token"])
             require(provider.refresh(native_current["refresh_token"]) is None, "native-current-refresh-invalidation")
+            self.stage = "multi-session-stage"
             first, second, cross_user = login(user), login(user), login(other)
             tokens = provider.login_mobile(user)
             refreshed = provider.refresh(tokens["refresh_token"])
             require(refreshed, "live-refresh")
             # Restart the identity process without dropping PostgreSQL or volumes.
+            self.stage = "keycloak-restart-stage"
             provider.invalidate_admin()
             self.platform._compose("restart", "keycloak", timeout=min(30, self.platform._remaining(self.deadline)))
             self.wait("http://localhost:3000/health/ready", 200, "keycloak-restart-readiness")
             persisted = provider.admin_call("/users/" + user["subject"])
             require(persisted["username"] == user["username"], "postgres-identity-persistence")
             # Fresh metadata readiness fails during an outage; liveness stays up.
+            self.stage = "keycloak-outage-stage"
             self.platform._compose("stop", "keycloak", timeout=min(30, self.platform._remaining(self.deadline)))
             provider.invalidate_admin()
             try:
@@ -343,8 +359,10 @@ class AuthTopologySmoke:
                 require(Browser(self.deadline).request("http://localhost:3000/health/live")[0] == 200, "web-live-outage")
             finally:
                 self.platform._compose("start", "keycloak", timeout=min(30, self.platform._remaining(self.deadline)))
+            self.stage = "keycloak-recovery-stage"
             self.wait("http://localhost:5000/health", 200, "api-keycloak-recovery-readiness")
             self.wait("http://localhost:3000/health/ready", 200, "web-keycloak-recovery-readiness")
+            self.stage = "redis-outage-stage"
             self.platform._compose("stop", "redis", timeout=min(30, self.platform._remaining(self.deadline)))
             try:
                 self.wait("http://localhost:3000/health/ready", 503, "web-redis-outage-readiness")
@@ -352,19 +370,24 @@ class AuthTopologySmoke:
                 require(Browser(self.deadline).request("http://localhost:3000/health/live")[0] == 200, "web-live-redis-outage")
             finally:
                 self.platform._compose("start", "redis", timeout=min(30, self.platform._remaining(self.deadline)))
+            self.stage = "redis-recovery-stage"
             self.wait("http://localhost:3000/health/ready", 200, "web-redis-recovery-readiness")
+            self.stage = "global-logout-stage"
             status, _, _ = first.request("http://localhost:3000/auth/logout-all", "POST", headers={"Origin": "http://localhost:3000"})
             require(status == 303, "global-logout")
             require(self.redis("EXISTS", "auth:expense-tracker:user:" + user["subject"] + ":sessions") == "0", "global-index-cleanup")
             require(second.json("http://localhost:3000/auth/session") == {"authenticated": False}, "other-device-logout")
             require(cross_user.json("http://localhost:3000/auth/session") == {"authenticated": True}, "cross-user-preservation")
             require(provider.refresh(refreshed["refresh_token"]) is None, "global-refresh-invalidation")
+            self.stage = "disabled-account-stage"
             disabled = provider.login_mobile(other)
             provider.admin_call("/users/" + other["subject"], "PUT", {"enabled": False})
             require(provider.refresh(disabled["refresh_token"]) is None, "disabled-account-refresh")
         finally:
             # Cleanup gets its own small deadline even after the check budget ends.
             primary_failure = sys.exc_info()[1]
+            if primary_failure is None:
+                self.stage = "disposable-user-cleanup-stage"
             provider.browser.deadline = time.monotonic() + 10
             try:
                 provider.cleanup()
@@ -373,4 +396,5 @@ class AuthTopologySmoke:
                     raise
         # Include credentials newly issued for cleanup in the successful run's
         # final private scan as well. Failed flows never report topology success.
+        self.stage = "private-log-scan-stage"
         self._check_private_logs(provider, browsers)
