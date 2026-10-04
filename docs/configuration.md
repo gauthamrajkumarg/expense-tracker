@@ -2,7 +2,7 @@
 
 The backend supports an ignored local JSON file for development and environment variables for deployment. The Next.js frontend uses an ignored `.env.local` file. Deployed values should come from the target platform's secret/configuration system.
 
-For the primary Aspire workflow, store `Parameters:mongodb-username` and `Parameters:mongodb-password` in the AppHost's .NET user secrets (see the [local platform runbook](runbooks/local-platform.md)). AppHost injects the MongoDB connection and the web's server-only API URL. These development secrets stay outside the clone and must not be committed or placed in public frontend variables.
+For the primary Aspire workflow, store the private MongoDB, Keycloak, Redis and session-encryption parameters in the AppHost's .NET user secrets (see the [local platform runbook](runbooks/local-platform.md) for all parameter names and generation commands). AppHost injects the database, authentication and server-only API settings. These development secrets stay outside the clone and must not be committed or placed in public frontend variables.
 
 ## Backend
 
@@ -17,13 +17,13 @@ For the primary Aspire workflow, store `Parameters:mongodb-username` and `Parame
 | `KeycloakAdmin:Realm` | `KeycloakAdmin__Realm` | Yes | `expense-tracker` | Realm matching the public issuer |
 | `KeycloakAdmin:ClientId` | `KeycloakAdmin__ClientId` | Yes | `expense-tracker-session-admin` | Backend-only service account client |
 | `KeycloakAdmin:ClientSecret` | `KeycloakAdmin__ClientSecret` | Yes | Supply through the secret store | Backend-only administration credential |
-| `ConnectionStrings:redis` | `ConnectionStrings__redis` | Yes | `localhost:6379` | StackExchange.Redis connection string for web-session revocation; production/local orchestration supplies authentication |
+| `ConnectionStrings:redis` | `ConnectionStrings__redis` | Yes | `localhost:6379,defaultDatabase=0` | Private authenticated StackExchange.Redis connection to the web's Redis server; database zero only |
 
 ASP.NET Core maps `__` to nested configuration sections. Environment variables and command-line arguments override values from `appsettings.Local.json`.
 
 At startup, validation rejects missing or blank values with a configuration error that names the missing key. Connection strings must never be written to application logs.
 
-Authentication and administration URLs require HTTPS outside Development. Aspire and Compose provide the API's private Redis connection alongside the backend administration credential. Redis connections are opened only when global logout runs, so ordinary bearer-token validation does not query Redis.
+Authentication and administration URLs require HTTPS outside Development. Aspire and Compose provide the API's private Redis connection alongside the backend administration credential. The API accepts an absent `defaultDatabase` or explicit `defaultDatabase=0` and rejects any nonzero database at startup without exposing the connection string. The revoker explicitly selects database zero, matching the web session store; both processes must connect to the same Redis server. Redis connections are opened only when global logout runs, so ordinary bearer-token validation does not query Redis.
 
 `POST /api/account/sessions/revoke-all` requires a valid bearer token and takes no identity input. It revokes that authenticated user's Keycloak sessions before atomically deleting the Redis user index `auth:{realm}:user:{subject}:sessions` and the indexed records `auth:{realm}:session:{sessionId}`. Success returns `204`. Invalid authentication returns `401`; a sixth attempt within the per-user one-minute window returns `429`; a dependency failure returns a safe `503` with `Retry-After: 5`. Rate-limited responses also include `Retry-After`. Repeat requests safely complete partial cleanup. The limiter is maintained per API process; shared enforcement across multiple replicas is deferred. Already-issued access tokens can remain valid until their configured expiry (the realm targets 15 minutes).
 
@@ -33,8 +33,20 @@ Authentication and administration URLs require HTTPS outside Development. Aspire
 | --- | --- | --- | --- |
 | Browser API path | Not configurable | `/api` | Same-origin path used by the generated client in browser code |
 | `API_BASE_URL` | Yes, at server startup | `http://localhost:5000` | Server-only upstream for Next.js API proxying |
+| `OIDC_ISSUER` | Yes | `http://localhost:8080/realms/expense-tracker` | Exact public Keycloak issuer, shared with API `Authentication:Issuer` |
+| `OIDC_DISCOVERY_URL` | Yes | `http://localhost:8080/realms/expense-tracker/.well-known/openid-configuration` | Private server backchannel discovery address reachable from this web process |
+| `OIDC_CLIENT_ID` | Yes | `expense-tracker-web` | Confidential web client registered in this realm |
+| `OIDC_CLIENT_SECRET` | Yes | `__SET_IN_IGNORED_DOT_ENV__` | Private matching `KEYCLOAK_WEB_CLIENT_SECRET`; replace sentinel from the secret store |
+| `OIDC_REDIRECT_URI` | Yes | `http://localhost:3000/auth/callback` | Exact registered callback: `APP_ORIGIN` plus `/auth/callback` |
+| `APP_ORIGIN` | Yes | `http://localhost:3000` | Public web origin only; incoming Host must match this authority |
+| `REDIS_URL` | Yes | `__SET_IN_IGNORED_DOT_ENV__` | Private authenticated `redis(s)://` URL to the API's Redis server, database zero only |
+| `SESSION_ENCRYPTION_KEY` | Yes | `__SET_IN_IGNORED_DOT_ENV__` | Private independently random 32-byte key encoded as exactly 64 hex characters |
 
 Browser code must always use the relative `/api` path. The Next.js server proxies that path to `API_BASE_URL`, which Aspire or Compose supplies at runtime, allowing the same built web image digest to move between environments. Startup validation rejects a missing, blank, invalid, or credential-bearing absolute URL without disclosing its value. Image builds do not require this setting. Never add a `NEXT_PUBLIC_` API origin: Next.js would freeze it into browser-visible build output. Server-only values must remain unprefixed and must not cross the client boundary.
+
+`API_BASE_URL` is an absolute HTTP(S) base URL without credentials, query or fragment and must not end in `/api`; the proxy appends that path. All eight authentication variables are required at web startup but are not required for image builds. `OIDC_ISSUER` must exactly equal the provider's public issuer; a private discovery address does not change issuer trust. The local host process uses `localhost:8080` discovery, while Compose uses `http://keycloak:8080/realms/expense-tracker/.well-known/openid-configuration`; container DNS such as `keycloak`, `redis` or `api` is only reachable inside that network. Public web/issuer URLs require HTTPS outside loopback development; discovery also requires HTTPS for deployed web origins. Register the exact HTTPS callback and origin in Keycloak, with no wildcard redirects.
+
+Use the same private web-client secret imported into Keycloak and the same Redis password as the API. A host-local Redis URL is `redis://:<private password>@localhost:6379/0`; use URI-unreserved password characters or correctly encode credentials. Redis paths may be omitted, `/` or `/0`, with no query or fragment; other databases are rejected. Generate `SESSION_ENCRYPTION_KEY` with the runbook's cryptographic generator, reuse it across web replicas, and keep it distinct from every other secret. It must be exactly 64 hexadecimal characters, not base64. These template sentinels are intentionally unusable and must be replaced privately.
 
 ## Keycloak development realm
 
@@ -67,12 +79,14 @@ cp backend/src/ExpenseTracker.Api/appsettings.Local.example.json backend/src/Exp
 cp frontend/.env.example frontend/.env.local
 ```
 
-Edit the copied files if your local ports or database settings differ. Both destinations are ignored by Git.
+Edit the copied files before starting either process. Both destinations are ignored by Git.
+
+For standalone web development, replace only the three private sentinels in `frontend/.env.local`: `OIDC_CLIENT_SECRET` from the realm's private `KEYCLOAK_WEB_CLIENT_SECRET`, `REDIS_URL` with the reachable authenticated database-zero address using `REDIS_PASSWORD`, and `SESSION_ENCRYPTION_KEY` with the independently generated 64-hex value. Reuse matching privately generated values from the ignored root `.env` or secret store; never print or commit them. The public host-local defaults cover the other five mandatory authentication variables and `API_BASE_URL`. Start reachable Keycloak, Redis and API services before using login or readiness, then run `npm --prefix frontend run dev`. Configuration validation itself needs no live dependency contact. Compose does not publish Redis by default: use Aspire's exposed host endpoint or a separately started local Redis for this host process, and update the URL accordingly.
 
 For a standalone Development API, fill `KeycloakAdmin:ClientSecret` with the same private value supplied to the realm administration client and update `ConnectionStrings:redis` with the local Redis host, port, and password. The example intentionally leaves the administration secret blank and cannot start without it. Aspire and Compose inject these values automatically. Ordinary Production startup also requires explicit HTTPS authentication and administration URLs from the table above.
 
-For the Compose fallback, copy the root `.env.example` to an ignored `.env` and replace both `MONGO_ROOT_USERNAME` and `MONGO_ROOT_PASSWORD` sentinels. MongoDB refuses to start with the example values. Use URI-unreserved password characters until URL encoding is configured. Do not share `.env` or rendered Compose output, which can contain the authenticated connection string. Normal `docker compose down` preserves the named database volume; `docker compose down --volumes` is destructive and erases its data. See the runbook for the exact startup and stop commands.
+For the Compose fallback, copy the root `.env.example` to an ignored `.env` and replace every sentinel: `MONGO_ROOT_USERNAME`, `MONGO_ROOT_PASSWORD`, `KEYCLOAK_WEB_CLIENT_SECRET`, `KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET`, `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `REDIS_PASSWORD` and `SESSION_ENCRYPTION_KEY`. Follow the runbook's private generation commands, including the exact 64-hex session key. Services refuse sentinel credentials. Compose injects the matching API/web settings; it does not load `frontend/.env.local`. Use URI-unreserved password characters until URL encoding is configured. Do not share `.env` or rendered Compose output, which can contain authenticated connection strings. Normal `docker compose down` preserves the named data volumes; `docker compose down --volumes` is destructive and erases their data. See the runbook for exact startup and stop commands.
 
 ## Deployment
 
-Supply `MongoDb__ConnectionString` and `MongoDb__DatabaseName` to the API and `API_BASE_URL` to the web server through the deployment environment. The web server forwards the browser's same-origin `/api` traffic; do not rebuild the web image per environment. Use the platform's secret store for the MongoDB connection string and normal configuration for non-secret values. Environment variables take precedence over local JSON; do not deploy `appsettings.Local.json` or frontend local environment files.
+Supply every required backend setting from the Backend table and `API_BASE_URL` plus all eight authentication variables from the Frontend table through the deployment environment. Keep the MongoDB connection, authenticated Redis connection/URL, backend administration secret, web-client secret and session key in the platform secret store. Use normal server configuration for public issuer/origin, exact callbacks, client IDs, audience, realm and private routing addresses. Backend and web must share the exact issuer and Redis database-zero store; register the web client to issue the `expense-tracker-api` audience expected by the API. The web server forwards the browser's same-origin `/api` traffic; promote the same built image without rebuilding per environment. Environment variables take precedence over local JSON; do not deploy `appsettings.Local.json` or frontend local environment files.

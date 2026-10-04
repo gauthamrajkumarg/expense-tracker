@@ -46,8 +46,8 @@ class AuthenticationTopologyTests(unittest.TestCase):
     def test_smoke_treats_signed_out_proxy_as_protected(self):
         from scripts.smoke_local_platform import CHECKS
         urls = dict(CHECKS)
-        self.assertEqual(urls.get("web liveness"), "http://127.0.0.1:3000/health/live")
-        self.assertEqual(urls.get("web readiness"), "http://127.0.0.1:3000/health/ready")
+        self.assertEqual(urls.get("web liveness"), "http://localhost:3000/health/live")
+        self.assertEqual(urls.get("web readiness"), "http://localhost:3000/health/ready")
 
     def test_auth_smoke_failure_cannot_report_success_and_still_cleans_up(self):
         from scripts import smoke_local_platform as module

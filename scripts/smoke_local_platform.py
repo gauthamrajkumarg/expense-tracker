@@ -24,14 +24,14 @@ if str(ROOT) not in sys.path:
 PROJECT_NAME = re.compile(r"[a-z][a-z0-9_-]*\Z")
 EXPORT_LINE = re.compile(r'\b(?:Traces|TracesExporter)\s+(\{[^\n]*\})')
 CHECKS = (
-    ("web root", "http://127.0.0.1:3000/"),
-    ("web liveness", "http://127.0.0.1:3000/health/live"),
-    ("web readiness", "http://127.0.0.1:3000/health/ready"),
+    ("web root", "http://localhost:3000/"),
+    ("web liveness", "http://localhost:3000/health/live"),
+    ("web readiness", "http://localhost:3000/health/ready"),
     ("API liveness", "http://127.0.0.1:5000/alive"),
     ("API readiness", "http://127.0.0.1:5000/health"),
     ("API OpenAPI", "http://127.0.0.1:5000/openapi/v1.json"),
     ("direct API status", "http://127.0.0.1:5000/api/status"),
-    ("signed-out web API proxy", "http://127.0.0.1:3000/api/status"),
+    ("signed-out web API proxy", "http://localhost:3000/api/status"),
 )
 
 

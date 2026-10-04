@@ -33,7 +33,7 @@ public sealed class RedisWebSessionRevoker(Func<IConnectionMultiplexer> connect,
             // Cache only successful initialization; a failed connection can be retried.
             currentConnection = connection ??= connect();
         }
-        await currentConnection.GetDatabase().ScriptEvaluateAsync(script,
+        await currentConnection.GetDatabase(0).ScriptEvaluateAsync(script,
             [$"auth:{settings.Realm}:user:{identity.Subject}:sessions"],
             [$"auth:{settings.Realm}:session:"]).WaitAsync(cancellationToken);
     }

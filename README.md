@@ -75,6 +75,7 @@ The required settings are:
 - `MongoDb:DatabaseName`: MongoDB database used by the backend
 - Browser API path: the frontend always calls the same-origin relative `/api` path; Aspire, Compose, or the deployment gateway supplies environment-specific routing
 - `API_BASE_URL` (required at server startup): server-only upstream for the Next.js proxy; never expose it with a `NEXT_PUBLIC_` prefix. Builds do not require it.
+- Web authentication also requires `OIDC_ISSUER`, `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, `APP_ORIGIN`, `REDIS_URL` and `SESSION_ENCRYPTION_KEY`. Before standalone `npm --prefix frontend run dev`, replace the template's three private sentinels with matching realm/Redis credentials and an independently generated 64-hex session key; follow [local setup](docs/configuration.md#local-setup) for reachable host-local services.
 
 Local configuration files are ignored by Git. Only the `appsettings.Local.example.json` and `.env.example` templates should be committed. Browser builds contain no environment-specific API origin, so one web image can be promoted unchanged between environments. Deployment environment variables use `MongoDb__ConnectionString` and `MongoDb__DatabaseName` and override the local JSON file. See [docs/configuration.md](docs/configuration.md) for the configuration contract and validation rules.
 

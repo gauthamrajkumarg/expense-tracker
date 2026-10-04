@@ -48,7 +48,7 @@ Do not bypass the hook as a normal workflow. The same checks run in GitHub Actio
 
 ## Frontend
 
-Use Node.js 24.21.0 and npm 11.20.0. Install with `npm --prefix frontend ci`, copy `frontend/.env.example` to the ignored `frontend/.env.local` for direct development, start with `npm --prefix frontend run dev`, and run `format:check`, `lint`, `typecheck`, `test`, and `build` before opening a PR. Pre-commit runs the first four verification commands for frontend changes; CI also runs the production build.
+Use Node.js 24.21.0 and npm 11.20.0. Install with `npm --prefix frontend ci`, copy `frontend/.env.example` to the ignored `frontend/.env.local` for direct development, and fill its three private authentication placeholders as described in [configuration](configuration.md#local-setup). Use reachable host-local Keycloak, Redis and API services, start with `npm --prefix frontend run dev`, and run `format:check`, `lint`, `typecheck`, `test`, and `build` before opening a PR. Pre-commit runs the first four verification commands for frontend changes; CI also runs the production build.
 
 The component foundation uses selective repository-owned shadcn/Radix primitives and semantic Tailwind tokens. Storybook and charts are deferred until product requirements justify them.
 

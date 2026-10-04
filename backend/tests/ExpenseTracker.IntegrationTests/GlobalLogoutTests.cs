@@ -70,6 +70,8 @@ public sealed class GlobalLogoutTests
     [InlineData("KeycloakAdmin:ClientId", "")]
     [InlineData("KeycloakAdmin:ClientSecret", "")]
     [InlineData("ConnectionStrings:redis", "not-valid:private-password")]
+    [InlineData("ConnectionStrings:redis", "localhost:6379,password=private-password,defaultDatabase=1")]
+    [InlineData("ConnectionStrings:redis", "localhost:6379,password=private-password,defaultDatabase=15")]
     public void InvalidRevocationConfigurationFailsStartupWithoutExposingValues(string key, string value)
     {
         using var factory = new TestApiFactory(configuration: new Dictionary<string, string?>
@@ -81,6 +83,23 @@ public sealed class GlobalLogoutTests
         var error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
         Assert.Contains(key, error.ToString());
         if (value.Length > 0) Assert.DoesNotContain(value, error.ToString());
+        Assert.DoesNotContain("private-password", error.ToString());
+    }
+
+    [Theory]
+    [InlineData("localhost:6379,password=synthetic-config-only")]
+    [InlineData("localhost:6379,password=synthetic-config-only,defaultDatabase=0")]
+    public async Task SharedRedisDatabaseZeroConfigurationStartsWithoutConnecting(string connectionString)
+    {
+        using var factory = new TestApiFactory(configuration: new Dictionary<string, string?>
+        {
+            ["MongoDb:ConnectionString"] = "mongodb://localhost:27017",
+            ["MongoDb:DatabaseName"] = "expense_tracker_test",
+            ["ConnectionStrings:redis"] = connectionString
+        });
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/alive");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]

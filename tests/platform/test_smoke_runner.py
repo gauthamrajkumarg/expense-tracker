@@ -70,7 +70,9 @@ class SmokeRunnerTests(unittest.TestCase):
                 urls.append(url)
                 if url == fail_url:
                     raise OSError("connection refused")
-                status = b"401 Unauthorized" if self.port == 3000 and path == "/api/status" else b"200 OK"
+                status = b"200 OK"
+                if self.port == 3000 and path == "/api/status":
+                    status = b"401 Unauthorized" if b"Host: localhost:3000\r\n" in request else b"403 Forbidden"
                 self.headers = (b"HTTP/1.1 " + status + b"\r\nContent-Length: "
                                 + str(len(self.body)).encode("ascii") + b"\r\nConnection: close\r\n\r\n")
 
@@ -115,14 +117,14 @@ class SmokeRunnerTests(unittest.TestCase):
         with patches[0], patches[1], patches[2], patches[3], redirect_stdout(io.StringIO()) as out:
             self.assertTrue(self.module.LocalPlatformSmoke("expense-tracker-ci").run(20))
         self.assertEqual(urls, [
-            "http://127.0.0.1:3000/",
-            "http://127.0.0.1:3000/health/live",
-            "http://127.0.0.1:3000/health/ready",
+            "http://localhost:3000/",
+            "http://localhost:3000/health/live",
+            "http://localhost:3000/health/ready",
             "http://127.0.0.1:5000/alive",
             "http://127.0.0.1:5000/health",
             "http://127.0.0.1:5000/openapi/v1.json",
             "http://127.0.0.1:5000/api/status",
-            "http://127.0.0.1:3000/api/status",
+            "http://localhost:3000/api/status",
         ])
         self.assertEqual(out.getvalue().count("PASS"), 9)
         self.assertEqual(clock.sleeps, [])
@@ -204,7 +206,7 @@ class SmokeRunnerTests(unittest.TestCase):
                 self.assertFalse(self.module.LocalPlatformSmoke._accepted_trace(malformed))
 
     def test_polling_doubles_and_stops_at_deadline_with_bounded_diagnostics(self) -> None:
-        clock, commands, _, patches = self.harness(fail_url="http://127.0.0.1:3000/")
+        clock, commands, _, patches = self.harness(fail_url="http://localhost:3000/")
         with patches[0], patches[1], patches[2], patches[3], redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()):
             self.assertFalse(self.module.LocalPlatformSmoke("expense-tracker-ci").run(7.5))
         self.assertEqual(clock.sleeps, [0.5, 1.0, 2.0, 4.0])

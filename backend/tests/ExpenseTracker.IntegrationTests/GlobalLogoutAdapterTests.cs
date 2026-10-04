@@ -175,9 +175,9 @@ public sealed class GlobalLogoutAdapterTests
             return Task.FromResult(RedisResult.Create((RedisValue)0));
         };
         var connection = DispatchProxy.Create<IConnectionMultiplexer, RedisTestProxy>();
-        ((RedisTestProxy)(object)connection).InvokeMethod = (method, _) => method.Name switch
+        ((RedisTestProxy)(object)connection).InvokeMethod = (method, values) => method.Name switch
         {
-            "GetDatabase" => database,
+            "GetDatabase" => (int)values![0]! == 0 ? database : throw new InvalidOperationException("Revocation must select the shared database zero."),
             "Dispose" => null,
             _ => throw new InvalidOperationException(method.Name)
         };

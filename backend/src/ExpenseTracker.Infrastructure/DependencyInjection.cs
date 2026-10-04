@@ -58,7 +58,7 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.AddOptions<RedisSessionOptions>()
             .Configure(options => options.ConnectionString = configuration.GetConnectionString("redis") ?? string.Empty)
-            .Validate(options => IsValidRedisConnection(options.ConnectionString), "ConnectionStrings:redis must be a valid Redis connection string.")
+            .Validate(options => IsValidRedisConnection(options.ConnectionString), "ConnectionStrings:redis must be a valid Redis connection string using database zero.")
             .ValidateOnStart();
 
         // Dedicated transport avoids automatic HTTP logging/retries of sensitive admin requests.
@@ -90,7 +90,8 @@ public static class DependencyInjection
         if (string.IsNullOrWhiteSpace(value)) return false;
         try
         {
-            return ConfigurationOptions.Parse(value).EndPoints.Count > 0;
+            var options = ConfigurationOptions.Parse(value);
+            return options.EndPoints.Count > 0 && (options.DefaultDatabase is null or 0);
         }
         catch (Exception error) when (error is ArgumentException or FormatException)
         {
