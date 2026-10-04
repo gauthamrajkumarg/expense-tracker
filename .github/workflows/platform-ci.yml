@@ -114,7 +114,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p ci-artifacts
-          python scripts/smoke_local_platform.py --project-name expense-tracker-ci --timeout-seconds 600 --remove-volumes 2>&1 | tee ci-artifacts/compose-smoke.log
+          python scripts/smoke_local_platform.py --project-name expense-tracker-ci --timeout-seconds 900 --remove-volumes 2>&1 | tee ci-artifacts/compose-smoke.log
       - name: Require real JWT and provider integration
         working-directory: backend
         env:

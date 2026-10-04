@@ -89,7 +89,7 @@ class PlatformCiDocsTests(unittest.TestCase):
             "docker build -f backend/Dockerfile",
             "docker build -f frontend/Dockerfile",
             "--entrypoint id",
-            "--timeout-seconds 600",
+            "--timeout-seconds 900",
             "--remove-volumes",
             "--project-name expense-tracker-ci",
             "down --remove-orphans --volumes",
