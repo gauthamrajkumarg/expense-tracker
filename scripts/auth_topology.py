@@ -266,7 +266,7 @@ class AuthTopologySmoke:
             timeout=min(5, self.platform._remaining(self.deadline)), capture=True)
         return result.stdout.strip()
 
-    def wait(self, url, expected):
+    def wait(self, url, expected, category="dependency-recovery-deadline"):
         browser = Browser(self.deadline)
         while time.monotonic() < self.deadline:
             try:
@@ -275,7 +275,7 @@ class AuthTopologySmoke:
             except AuthSmokeFailure:
                 pass
             time.sleep(min(0.5, max(0, self.deadline - time.monotonic())))
-        raise AuthSmokeFailure("dependency-recovery-deadline")
+        raise AuthSmokeFailure(category)
 
     def _check_private_logs(self, provider, browsers):
         # Capture privately, compare ephemeral values and JWT/query shapes,
@@ -329,29 +329,29 @@ class AuthTopologySmoke:
             # Restart the identity process without dropping PostgreSQL or volumes.
             provider.invalidate_admin()
             self.platform._compose("restart", "keycloak", timeout=min(30, self.platform._remaining(self.deadline)))
-            self.wait("http://localhost:3000/health/ready", 200)
+            self.wait("http://localhost:3000/health/ready", 200, "keycloak-restart-readiness")
             persisted = provider.admin_call("/users/" + user["subject"])
             require(persisted["username"] == user["username"], "postgres-identity-persistence")
             # Fresh metadata readiness fails during an outage; liveness stays up.
             self.platform._compose("stop", "keycloak", timeout=min(30, self.platform._remaining(self.deadline)))
             provider.invalidate_admin()
             try:
-                self.wait("http://localhost:5000/health", 503)
-                self.wait("http://localhost:3000/health/ready", 503)
+                self.wait("http://localhost:5000/health", 503, "api-keycloak-outage-readiness")
+                self.wait("http://localhost:3000/health/ready", 503, "web-keycloak-outage-readiness")
                 require(Browser(self.deadline).request("http://localhost:5000/alive")[0] == 200, "api-live-outage")
                 require(Browser(self.deadline).request("http://localhost:3000/health/live")[0] == 200, "web-live-outage")
             finally:
                 self.platform._compose("start", "keycloak", timeout=min(30, self.platform._remaining(self.deadline)))
-            self.wait("http://localhost:5000/health", 200)
-            self.wait("http://localhost:3000/health/ready", 200)
+            self.wait("http://localhost:5000/health", 200, "api-keycloak-recovery-readiness")
+            self.wait("http://localhost:3000/health/ready", 200, "web-keycloak-recovery-readiness")
             self.platform._compose("stop", "redis", timeout=min(30, self.platform._remaining(self.deadline)))
             try:
-                self.wait("http://localhost:3000/health/ready", 503)
+                self.wait("http://localhost:3000/health/ready", 503, "web-redis-outage-readiness")
                 require(Browser(self.deadline).request("http://localhost:5000/health")[0] == 200, "api-independent-of-redis")
                 require(Browser(self.deadline).request("http://localhost:3000/health/live")[0] == 200, "web-live-redis-outage")
             finally:
                 self.platform._compose("start", "redis", timeout=min(30, self.platform._remaining(self.deadline)))
-            self.wait("http://localhost:3000/health/ready", 200)
+            self.wait("http://localhost:3000/health/ready", 200, "web-redis-recovery-readiness")
             status, _, _ = first.request("http://localhost:3000/auth/logout-all", "POST", headers={"Origin": "http://localhost:3000"})
             require(status == 303, "global-logout")
             require(self.redis("EXISTS", "auth:expense-tracker:user:" + user["subject"] + ":sessions") == "0", "global-index-cleanup")

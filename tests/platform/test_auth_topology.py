@@ -51,6 +51,9 @@ class AuthenticationTopologyTests(unittest.TestCase):
 
     def test_auth_smoke_failure_cannot_report_success_and_still_cleans_up(self):
         from scripts import smoke_local_platform as module
+        from scripts.auth_topology import AuthSmokeFailure
+        import io
+        from contextlib import redirect_stderr
         calls = []
         def compose(*args, **kwargs):
             import subprocess
@@ -58,9 +61,36 @@ class AuthenticationTopologyTests(unittest.TestCase):
             return subprocess.CompletedProcess([], 0, "", "")
         with patch.object(module.LocalPlatformSmoke, "_compose", side_effect=compose), \
              patch.object(module.LocalPlatformSmoke, "_check_once", return_value=(True, "")), \
-             patch.object(module.LocalPlatformSmoke, "_check_authentication", side_effect=ValueError("private-token"), create=True):
+             patch.object(module.LocalPlatformSmoke, "_check_authentication", side_effect=AuthSmokeFailure("dependency-recovery-deadline"), create=True), \
+             redirect_stderr(io.StringIO()) as output:
             self.assertFalse(module.LocalPlatformSmoke("auth-ci", authentication=True).run(5))
+        self.assertIn("authentication topology (dependency-recovery-deadline)", output.getvalue())
         self.assertIn("down", calls[-1])
+
+    def test_unclassified_auth_failure_does_not_publish_exception_detail(self):
+        from scripts import smoke_local_platform as module
+        import io
+        from contextlib import redirect_stderr
+        import subprocess
+
+        with patch.object(module.LocalPlatformSmoke, "_compose", return_value=subprocess.CompletedProcess([], 0, "", "")), \
+             patch.object(module.LocalPlatformSmoke, "_check_once", return_value=(True, "")), \
+             patch.object(module.LocalPlatformSmoke, "_check_authentication", side_effect=ValueError("private-token"), create=True), \
+             redirect_stderr(io.StringIO()) as output:
+            self.assertFalse(module.LocalPlatformSmoke("auth-ci", authentication=True).run(5))
+        self.assertIn("FAIL authentication topology:", output.getvalue())
+        self.assertNotIn("private-token", output.getvalue())
+
+    def test_dependency_wait_reports_its_fixed_operation_category(self):
+        from scripts.auth_topology import AuthSmokeFailure, AuthTopologySmoke
+        import time
+
+        smoke = AuthTopologySmoke(object(), {}, time.monotonic() - 1)
+        try:
+            with self.assertRaisesRegex(AuthSmokeFailure, "keycloak-restart-readiness"):
+                smoke.wait("http://localhost:3000/health/ready", 200, "keycloak-restart-readiness")
+        except TypeError:
+            self.fail("dependency wait must accept a fixed operation category")
 
     def test_mobile_callback_contract_agrees_with_imported_realm(self):
         realm = json.loads((ROOT / "deploy/keycloak/realms/expense-tracker-realm.json").read_text())

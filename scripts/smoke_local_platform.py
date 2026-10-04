@@ -259,9 +259,11 @@ class LocalPlatformSmoke:
             if success and self.authentication:
                 try:
                     self._check_authentication(deadline)
-                except Exception:
+                except Exception as error:
                     success = False
-                    failed_check = "authentication topology"
+                    from scripts.auth_topology import AuthSmokeFailure
+                    failed_check = (f"authentication topology ({error})"
+                        if isinstance(error, AuthSmokeFailure) else "authentication topology")
             if not success:
                 print(f"FAIL {failed_check}: timeout after {timeout_seconds:g} seconds", file=sys.stderr)
                 self._diagnostics()
