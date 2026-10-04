@@ -8,6 +8,7 @@ import json
 import math
 import secrets
 import socket
+import sys
 import time
 import urllib.parse
 from html.parser import HTMLParser
@@ -363,8 +364,13 @@ class AuthTopologySmoke:
             require(provider.refresh(disabled["refresh_token"]) is None, "disabled-account-refresh")
         finally:
             # Cleanup gets its own small deadline even after the check budget ends.
+            primary_failure = sys.exc_info()[1]
             provider.browser.deadline = time.monotonic() + 10
-            provider.cleanup()
+            try:
+                provider.cleanup()
+            except Exception:
+                if primary_failure is None:
+                    raise
         # Include credentials newly issued for cleanup in the successful run's
         # final private scan as well. Failed flows never report topology success.
         self._check_private_logs(provider, browsers)

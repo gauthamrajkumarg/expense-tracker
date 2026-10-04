@@ -92,6 +92,27 @@ class AuthenticationTopologyTests(unittest.TestCase):
         except TypeError:
             self.fail("dependency wait must accept a fixed operation category")
 
+    def test_cleanup_failure_does_not_mask_primary_topology_failure(self):
+        from scripts.auth_topology import AuthSmokeFailure, AuthTopologySmoke
+        from types import SimpleNamespace
+        import time
+
+        class FailingProvider:
+            def __init__(self):
+                self.browser = SimpleNamespace(deadline=0)
+
+            def create_user(self):
+                raise AuthSmokeFailure("primary-operation")
+
+            def cleanup(self):
+                raise AuthSmokeFailure("disposable-user-cleanup")
+
+        provider = FailingProvider()
+        credentials = {"KEYCLOAK_ADMIN_PASSWORD": "private", "KEYCLOAK_WEB_CLIENT_SECRET": "private"}
+        with patch("scripts.auth_topology.Provider", return_value=provider):
+            with self.assertRaisesRegex(AuthSmokeFailure, "primary-operation"):
+                AuthTopologySmoke(object(), credentials, time.monotonic() + 5).run()
+
     def test_mobile_callback_contract_agrees_with_imported_realm(self):
         realm = json.loads((ROOT / "deploy/keycloak/realms/expense-tracker-realm.json").read_text())
         app = json.loads((ROOT / "mobile/app.json").read_text())["expo"]
