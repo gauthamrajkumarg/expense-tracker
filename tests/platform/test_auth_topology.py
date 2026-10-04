@@ -134,6 +134,26 @@ class AuthenticationTopologyTests(unittest.TestCase):
                 AuthTopologySmoke(object(), credentials, time.monotonic() + 5).run()
         self.assertNotIn("private infrastructure detail", str(failure.exception))
 
+    def test_dependency_restore_does_not_mask_primary_readiness_failure(self):
+        from scripts.auth_topology import AuthSmokeFailure, AuthTopologySmoke
+
+        class ExpiredPlatform:
+            @staticmethod
+            def _remaining(_deadline):
+                raise TimeoutError("private deadline detail")
+
+            @staticmethod
+            def _compose(*_args, **_kwargs):
+                raise AssertionError("compose must not run after deadline calculation fails")
+
+        smoke = AuthTopologySmoke(ExpiredPlatform(), {}, 0)
+        try:
+            smoke._restore_dependency("keycloak", AuthSmokeFailure("api-keycloak-outage-readiness"))
+        except AttributeError:
+            self.fail("topology smoke must preserve a primary failure during dependency restoration")
+        with self.assertRaises(TimeoutError):
+            smoke._restore_dependency("keycloak", None)
+
     def test_mobile_callback_contract_agrees_with_imported_realm(self):
         realm = json.loads((ROOT / "deploy/keycloak/realms/expense-tracker-realm.json").read_text())
         app = json.loads((ROOT / "mobile/app.json").read_text())["expo"]

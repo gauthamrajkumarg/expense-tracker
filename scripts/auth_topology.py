@@ -279,6 +279,13 @@ class AuthTopologySmoke:
             time.sleep(min(0.5, max(0, self.deadline - time.monotonic())))
         raise AuthSmokeFailure(category)
 
+    def _restore_dependency(self, service, primary_failure):
+        try:
+            self.platform._compose("start", service, timeout=min(30, self.platform._remaining(self.deadline)))
+        except Exception:
+            if primary_failure is None:
+                raise
+
     def _check_private_logs(self, provider, browsers):
         # Capture privately, compare ephemeral values and JWT/query shapes,
         # then discard. Raw logs never become failure diagnostics/artifacts.
@@ -358,7 +365,7 @@ class AuthTopologySmoke:
                 require(Browser(self.deadline).request("http://localhost:5000/alive")[0] == 200, "api-live-outage")
                 require(Browser(self.deadline).request("http://localhost:3000/health/live")[0] == 200, "web-live-outage")
             finally:
-                self.platform._compose("start", "keycloak", timeout=min(30, self.platform._remaining(self.deadline)))
+                self._restore_dependency("keycloak", sys.exc_info()[1])
             self.stage = "keycloak-recovery-stage"
             self.wait("http://localhost:5000/health", 200, "api-keycloak-recovery-readiness")
             self.wait("http://localhost:3000/health/ready", 200, "web-keycloak-recovery-readiness")
@@ -369,7 +376,7 @@ class AuthTopologySmoke:
                 require(Browser(self.deadline).request("http://localhost:5000/health")[0] == 200, "api-independent-of-redis")
                 require(Browser(self.deadline).request("http://localhost:3000/health/live")[0] == 200, "web-live-redis-outage")
             finally:
-                self.platform._compose("start", "redis", timeout=min(30, self.platform._remaining(self.deadline)))
+                self._restore_dependency("redis", sys.exc_info()[1])
             self.stage = "redis-recovery-stage"
             self.wait("http://localhost:3000/health/ready", 200, "web-redis-recovery-readiness")
             self.stage = "global-logout-stage"
