@@ -62,9 +62,12 @@ export function createOidcClient(
       "success";
     try {
       const deadline = AbortSignal.timeout(5_000);
-      const operationSignal = signal
-        ? AbortSignal.any([signal, deadline])
-        : deadline;
+      const cancellation = new AbortController();
+      const operationSignal = AbortSignal.any([
+        deadline,
+        cancellation.signal,
+        ...(signal ? [signal] : []),
+      ]);
       operationSignal.throwIfAborted();
       const transport: typeof fetch = async (input, init = {}) => {
         const url = new URL(
@@ -103,6 +106,44 @@ export function createOidcClient(
         ) {
           await response.body?.cancel();
           throw new Error("Invalid provider response");
+        }
+        if (discovery) {
+          // Never let the dependency's unbounded response.json() consume the
+          // provider stream. Header hints do not replace the streaming limit.
+          const limit = 65_536;
+          if (
+            response.status !== 200 ||
+            Number(response.headers.get("content-length")) > limit
+          ) {
+            cancellation.abort();
+            void response.body?.cancel().catch(() => {});
+            throw new Error("Invalid provider metadata");
+          }
+          const reader = response.body?.getReader();
+          if (!reader) throw new Error("Invalid provider metadata");
+          const chunks: Uint8Array[] = [];
+          let size = 0;
+          try {
+            for (;;) {
+              operationSignal.throwIfAborted();
+              const { value, done } = await reader.read();
+              if (done) break;
+              size += value.byteLength;
+              if (size > limit) throw new Error("Invalid provider metadata");
+              chunks.push(value);
+            }
+            return new Response(Buffer.concat(chunks), {
+              status: response.status,
+              statusText: response.statusText,
+              headers: response.headers,
+            });
+          } catch {
+            cancellation.abort();
+            throw new Error("Invalid provider metadata");
+          } finally {
+            void reader.cancel().catch(() => {});
+            reader.releaseLock();
+          }
         }
         return response;
       };

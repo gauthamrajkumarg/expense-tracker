@@ -106,6 +106,7 @@ def serve():
                 provider.admin_call("/users/" + user["subject"], "PUT", {"enabled": False})
                 response = {}
             elif name == "restart":
+                provider.invalidate_admin()
                 compose("restart", "keycloak")
                 wait()
                 response = {}
@@ -113,6 +114,7 @@ def serve():
                 record = provider.admin_call("/users/" + user["subject"])
                 response = {"persisted": record["username"] == user["username"]}
             elif name == "stop-provider":
+                provider.invalidate_admin()
                 compose("stop", "keycloak")
                 response = {}
             elif name == "start-provider":

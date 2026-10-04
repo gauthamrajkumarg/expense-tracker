@@ -228,7 +228,8 @@ class LocalPlatformSmoke:
                 key, separator, value = line.partition("=")
                 if separator:
                     credentials[key.strip()] = value.strip().strip('\"\'')
-        credentials.update({key: value for key, value in os.environ.items() if key.startswith("KEYCLOAK_")})
+        credentials.update({key: value for key, value in os.environ.items() if key.startswith("KEYCLOAK_")
+            or key in ("MONGO_ROOT_USERNAME", "MONGO_ROOT_PASSWORD", "REDIS_PASSWORD", "SESSION_ENCRYPTION_KEY")})
         required = ("KEYCLOAK_ADMIN_PASSWORD", "KEYCLOAK_WEB_CLIENT_SECRET")
         if not all(credentials.get(key) and credentials[key] != "__SET_IN_IGNORED_DOT_ENV__" for key in required):
             raise ValueError("Authentication smoke requires disposable private settings")

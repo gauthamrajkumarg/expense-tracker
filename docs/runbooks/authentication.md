@@ -45,7 +45,9 @@ Authentication telemetry exports only operation, bounded duration and allowliste
 
 ## Automated live checks
 
-Run `python -m unittest tests.platform.test_auth_topology tests.platform.test_smoke_runner -v` for static topology and executable transport/control-flow checks. Run full web/mobile suites for negative callback, storage, refresh fencing, origin/header and log privacy cases. These checks do not claim a native browser/device run.
+Run `python -m unittest tests.platform.test_auth_topology tests.platform.test_provider_credentials tests.platform.test_smoke_runner -v` for static topology and executable transport/control-flow checks. Run full web/mobile suites for negative callback, storage, refresh fencing, origin/header and log privacy cases. These checks do not claim a native browser/device run.
+
+Live helpers keep disposable administrator grants only in memory, honor the returned expiry with a skew, renew before expiry, and reacquire after restart or for cleanup. A definite admin 401 permits one new grant and retry; forbidden, ambiguous network or server failures are not retried. No provider token lifetime is extended to keep the smoke running. Private log scans include every deployment credential and every newly issued OAuth credential; raw values are never printed. Web discovery and JWKS are streaming-bounded to 64 KiB before parsing.
 
 The backend `KeycloakAuthenticationTests` automatically run when Docker engine, Compose and all three pinned identity images are cached. They start only a random `et-auth-*` project with loopback ephemeral ports and disposable credentials; no image pull occurs in the default run. Without prerequisites one test explicitly skips. Force live execution (including image pulls) with `AUTH_LIVE_TESTS=1`; unavailable Docker/startup/cleanup then fails. Python 3.11+ must be executable as `python`, or set `AUTH_TEST_PYTHON` to its executable. From `backend/`:
 

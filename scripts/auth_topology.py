@@ -5,6 +5,7 @@ import base64
 import hashlib
 import http.client
 import json
+import math
 import secrets
 import socket
 import time
@@ -115,12 +116,10 @@ class Provider:
         self.web_secret = web_secret
         self.browser = Browser(deadline)
         self.browser.sensitive.update((admin_password, web_secret))
-        status, _, body = self.browser.form(origin + "/realms/master/protocol/openid-connect/token", {
-            "grant_type": "password", "client_id": "admin-cli", "username": "admin", "password": admin_password,
-        })
-        require(status == 200, "bootstrap-admin")
-        self.admin = json.loads(body)["access_token"]
-        self.browser.sensitive.add(self.admin)
+        # Disposable bootstrap password stays in process memory only. Do not
+        # lengthen master/application token lifetimes to accommodate a smoke run.
+        self._admin_password = admin_password
+        self.invalidate_admin()
         self.users = []
         realm = self.admin_call("")
         require(realm.get("registrationAllowed") and realm.get("resetPasswordAllowed") and realm.get("accessTokenLifespan") == 900, "imported-realm-settings")
@@ -134,9 +133,49 @@ class Provider:
         require(metadata.get("issuer") == self.issuer and metadata.get("jwks_uri") == self.issuer + "/protocol/openid-connect/certs", "imported-discovery")
         require(self.browser.json(metadata["jwks_uri"]).get("keys"), "imported-signing-keys")
 
+    def invalidate_admin(self):
+        self.admin = ""
+        self._admin_expires_at = 0
+
+    def _acquire_admin(self):
+        self.invalidate_admin()
+        started = time.monotonic()
+        status, _, body = self.browser.form(self.origin + "/realms/master/protocol/openid-connect/token", {
+            "grant_type": "password", "client_id": "admin-cli", "username": "admin", "password": self._admin_password,
+        })
+        require(status == 200, "bootstrap-admin")
+        try:
+            tokens = json.loads(body)
+            self.browser.sensitive.update(tokens[key] for key in ("access_token", "refresh_token", "id_token")
+                if isinstance(tokens.get(key), str) and tokens[key])
+            token, lifetime = tokens["access_token"], tokens["expires_in"]
+            require(isinstance(token, str) and token and type(lifetime) in (int, float)
+                and math.isfinite(lifetime) and lifetime > 0, "bootstrap-admin")
+            expiry = started + lifetime - min(5, lifetime / 10)
+            require(time.monotonic() < expiry, "bootstrap-admin")
+            self.admin, self._admin_expires_at = token, expiry
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            raise AuthSmokeFailure("bootstrap-admin") from None
+
     def admin_call(self, path, method="GET", value=None):
         require((path == "" or path.startswith("/")) and ".." not in path, "admin-path")
-        return self.browser.json(self.origin + "/admin/realms/expense-tracker" + path, method, value, {"Authorization": "Bearer " + self.admin})
+        for attempt in range(2):
+            if not self.admin or time.monotonic() >= self._admin_expires_at:
+                self._acquire_admin()
+            status, _, body = self.browser.request(self.origin + "/admin/realms/expense-tracker" + path,
+                method, json.dumps(value) if value is not None else None,
+                {"Content-Type": "application/json", "Authorization": "Bearer " + self.admin})
+            # A definite 401 means the authorization gate rejected the request;
+            # retry once with a new grant. Never retry ambiguous I/O/5xx or 403.
+            if status == 401:
+                self.invalidate_admin()
+                if attempt == 0:
+                    continue
+            require(200 <= status < 300, "admin-operation-status")
+            try:
+                return json.loads(body) if body else None
+            except ValueError:
+                raise AuthSmokeFailure("admin-operation-body") from None
 
     def create_user(self):
         username, password = "auth-smoke-" + secrets.token_hex(8), secrets.token_hex(24)
@@ -207,6 +246,7 @@ class Provider:
         return None
 
     def cleanup(self):
+        self.invalidate_admin()
         failures = 0
         for subject in self.users:
             try:
@@ -236,6 +276,18 @@ class AuthTopologySmoke:
                 pass
             time.sleep(min(0.5, max(0, self.deadline - time.monotonic())))
         raise AuthSmokeFailure("dependency-recovery-deadline")
+
+    def _check_private_logs(self, provider, browsers):
+        # Capture privately, compare ephemeral values and JWT/query shapes,
+        # then discard. Raw logs never become failure diagnostics/artifacts.
+        provider.browser.sensitive.update(value for browser in browsers for value in browser.sensitive)
+        provider.browser.sensitive.update(value for value in self.credentials.values()
+            if isinstance(value, str) and value and value != "__SET_IN_IGNORED_DOT_ENV__")
+        logs = self.platform._compose("logs", "--no-color", "--no-log-prefix", "--since", self.platform._run_started_at,
+            "--tail", "1000", "web", "api", "otel-collector", timeout=min(5, self.platform._remaining(self.deadline)), capture=True).stdout
+        require(not any(value and value in logs for value in provider.browser.sensitive), "telemetry-private-value")
+        import re
+        require(not re.search(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|(?:code|state|code_verifier|refresh_token|id_token)=", logs), "telemetry-credential-shape")
 
     def run(self):
         provider = Provider("http://localhost:8080", self.credentials["KEYCLOAK_ADMIN_PASSWORD"],
@@ -275,12 +327,14 @@ class AuthTopologySmoke:
             refreshed = provider.refresh(tokens["refresh_token"])
             require(refreshed, "live-refresh")
             # Restart the identity process without dropping PostgreSQL or volumes.
+            provider.invalidate_admin()
             self.platform._compose("restart", "keycloak", timeout=min(30, self.platform._remaining(self.deadline)))
             self.wait("http://localhost:3000/health/ready", 200)
             persisted = provider.admin_call("/users/" + user["subject"])
             require(persisted["username"] == user["username"], "postgres-identity-persistence")
             # Fresh metadata readiness fails during an outage; liveness stays up.
             self.platform._compose("stop", "keycloak", timeout=min(30, self.platform._remaining(self.deadline)))
+            provider.invalidate_admin()
             try:
                 self.wait("http://localhost:5000/health", 503)
                 self.wait("http://localhost:3000/health/ready", 503)
@@ -307,15 +361,10 @@ class AuthTopologySmoke:
             disabled = provider.login_mobile(other)
             provider.admin_call("/users/" + other["subject"], "PUT", {"enabled": False})
             require(provider.refresh(disabled["refresh_token"]) is None, "disabled-account-refresh")
-            # Capture privately, compare every ephemeral value and JWT/query shape,
-            # then discard. Raw logs never become failure diagnostics/artifacts.
-            provider.browser.sensitive.update(value for browser in browsers for value in browser.sensitive)
-            logs = self.platform._compose("logs", "--no-color", "--no-log-prefix", "--since", self.platform._run_started_at,
-                "--tail", "1000", "web", "api", "otel-collector", timeout=min(5, self.platform._remaining(self.deadline)), capture=True).stdout
-            require(not any(value and len(value) >= 8 and value in logs for value in provider.browser.sensitive), "telemetry-private-value")
-            import re
-            require(not re.search(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|(?:code|state|code_verifier|refresh_token|id_token)=", logs), "telemetry-credential-shape")
         finally:
             # Cleanup gets its own small deadline even after the check budget ends.
             provider.browser.deadline = time.monotonic() + 10
             provider.cleanup()
+        # Include credentials newly issued for cleanup in the successful run's
+        # final private scan as well. Failed flows never report topology success.
+        self._check_private_logs(provider, browsers)

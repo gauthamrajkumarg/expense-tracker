@@ -10,6 +10,65 @@ const callback = (state: string) =>
   );
 
 describe("server OIDC protocol", () => {
+  it.each([false, true])(
+    "rejects streamed oversized discovery (Content-Length=%s), cancels and recovers",
+    async (advertised) => {
+      const provider = providerFixture();
+      let oversized = true;
+      let cancelled = false;
+      let consumed = 0;
+      let providerSignal: AbortSignal | undefined;
+      const content = new TextEncoder().encode(
+        JSON.stringify({
+          ...provider.metadata,
+          padding: "private-provider-body".repeat(6000),
+        }),
+      );
+      const fetcher: typeof fetch = (input, init) => {
+        if (
+          oversized &&
+          String(input).endsWith("/.well-known/openid-configuration")
+        ) {
+          providerSignal = init?.signal ?? undefined;
+          return Promise.resolve(
+            new Response(
+              new ReadableStream({
+                pull(controller) {
+                  if (consumed >= content.length) {
+                    controller.close();
+                    return;
+                  }
+                  const end = Math.min(consumed + 4096, content.length);
+                  controller.enqueue(content.subarray(consumed, end));
+                  consumed = end;
+                },
+                cancel() {
+                  cancelled = true;
+                },
+              }),
+              {
+                headers: {
+                  "content-type": "application/json",
+                  ...(advertised
+                    ? { "content-length": String(content.length) }
+                    : {}),
+                },
+              },
+            ),
+          );
+        }
+        return provider.fetcher(input, init);
+      };
+      const client = createOidcClient(authEnv, fetcher);
+      await expect(client.ready()).rejects.toThrow(/^Authentication failed$/);
+      expect(cancelled).toBe(true);
+      expect(providerSignal?.aborted).toBe(true);
+      expect(consumed).toBeLessThan(content.length);
+      oversized = false;
+      await expect(client.ready()).resolves.toBeUndefined();
+      await expect(client.begin("/")).resolves.toHaveProperty("url");
+    },
+  );
   it("uses fresh private-authority keys and accepts only registered private logout redirects", async () => {
     const provider = providerFixture();
     for (const name of [
