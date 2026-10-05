@@ -5,7 +5,7 @@ import { RedisSessionStore } from "./session-store";
 import { MemoryRedis } from "./redis-test-double.mjs";
 import { authEnv } from "../../test/auth-env";
 import type { AuthSession } from "./types";
-import type { OidcClient } from "./oidc";
+import { OidcTerminalRefreshError, type OidcClient } from "./oidc";
 vi.mock("server-only", () => ({}));
 
 function barrier() {
@@ -62,7 +62,7 @@ describe("cross-instance refresh ownership and conditional cleanup", () => {
       return replacement(session);
     });
     const losingRefresh = vi.fn(async () => {
-      throw new Error("synthetic-invalid-grant");
+      throw new OidcTerminalRefreshError();
     });
     const originalRead = b.read.bind(b);
     vi.spyOn(b, "read").mockImplementation(async (key) => {
@@ -121,7 +121,7 @@ describe("cross-instance refresh ownership and conditional cleanup", () => {
       sessions: b,
       oidc: {
         refresh: async () => {
-          throw new Error("synthetic-invalid-grant");
+          throw new OidcTerminalRefreshError();
         },
       } as unknown as OidcClient,
     });

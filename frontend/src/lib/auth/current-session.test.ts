@@ -8,7 +8,11 @@ import { RedisSessionStore } from "./session-store";
 import { MemoryRedis } from "./redis-test-double.mjs";
 import { authEnv } from "../../test/auth-env";
 import type { AuthSession } from "./types";
-import type { OidcClient } from "./oidc";
+import {
+  OidcTerminalRefreshError,
+  OidcUnavailableError,
+  type OidcClient,
+} from "./oidc";
 vi.mock("server-only", () => ({}));
 const fixture = (): AuthSession => ({
   version: 1,
@@ -73,7 +77,7 @@ describe("current server session refresh", () => {
   });
   it("clears the Redis record and response cookie on terminal refresh failure", async () => {
     const { sessions, id, request, oidc, refresh } = await setup();
-    refresh.mockRejectedValueOnce(new Error("private-provider-detail"));
+    refresh.mockRejectedValueOnce(new OidcTerminalRefreshError());
     expect(
       (await resolveCurrentSession(request, authEnv, { sessions, oidc }))
         .session,
@@ -86,6 +90,59 @@ describe("current server session refresh", () => {
         authEnv,
       ).headers.get("set-cookie"),
     ).toContain("Max-Age=0");
+  });
+  it("preserves the session and cookie when the identity provider is unavailable", async () => {
+    const { sessions, id, request, oidc, refresh } = await setup();
+    refresh.mockRejectedValueOnce(new OidcUnavailableError());
+
+    await expect(
+      resolveCurrentSession(request, authEnv, { sessions, oidc }),
+    ).rejects.toBeInstanceOf(OidcUnavailableError);
+
+    expect(await sessions.read(id)).not.toBeNull();
+    expect(
+      applyCurrentSessionCookie(
+        new Response(null),
+        request,
+        authEnv,
+      ).headers.get("set-cookie"),
+    ).toBeNull();
+  });
+  it("preserves the session when a refresh failure is not confirmed terminal", async () => {
+    const { sessions, id, request, oidc, refresh } = await setup();
+    refresh.mockRejectedValueOnce(new Error("private-provider-detail"));
+
+    await expect(
+      resolveCurrentSession(request, authEnv, { sessions, oidc }),
+    ).rejects.toThrow("private-provider-detail");
+
+    expect(await sessions.read(id)).not.toBeNull();
+    expect(
+      applyCurrentSessionCookie(
+        new Response(null),
+        request,
+        authEnv,
+      ).headers.get("set-cookie"),
+    ).toBeNull();
+  });
+  it("preserves the session and cookie when refreshed tokens cannot be stored", async () => {
+    const { sessions, id, request, oidc } = await setup();
+    vi.spyOn(sessions, "update").mockRejectedValueOnce(
+      new Error("private-redis-detail"),
+    );
+
+    await expect(
+      resolveCurrentSession(request, authEnv, { sessions, oidc }),
+    ).rejects.toThrow("private-redis-detail");
+
+    expect(await sessions.read(id)).not.toBeNull();
+    expect(
+      applyCurrentSessionCookie(
+        new Response(null),
+        request,
+        authEnv,
+      ).headers.get("set-cookie"),
+    ).toBeNull();
   });
   it("shares concurrent refresh within this process", async () => {
     const { sessions, id, request, oidc, refresh } = await setup();
@@ -101,23 +158,25 @@ describe("current server session refresh", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     expect((await sessions.read(id))?.version).toBe(2);
   });
-  it("clears the browser cookie even when refresh-failure Redis cleanup is unavailable", async () => {
-    const { sessions, request, oidc, refresh } = await setup();
-    refresh.mockRejectedValueOnce(new Error("private-provider-detail"));
+  it("preserves the browser cookie when terminal cleanup cannot be confirmed", async () => {
+    const { sessions, id, request, oidc, refresh } = await setup();
+    refresh.mockRejectedValueOnce(new OidcTerminalRefreshError());
     vi.spyOn(sessions, "deleteIfVersion").mockRejectedValueOnce(
       new Error("private-redis-detail"),
     );
-    expect(
-      (await resolveCurrentSession(request, authEnv, { sessions, oidc }))
-        .session,
-    ).toBeNull();
+
+    await expect(
+      resolveCurrentSession(request, authEnv, { sessions, oidc }),
+    ).rejects.toThrow("private-redis-detail");
+
+    expect(await sessions.read(id)).not.toBeNull();
     expect(
       applyCurrentSessionCookie(
         new Response(null),
         request,
         authEnv,
       ).headers.get("set-cookie"),
-    ).toContain("Max-Age=0");
+    ).toBeNull();
   });
   it.each(["success", "failure"])(
     "uses only a fresh winning CAS record after refresh %s",

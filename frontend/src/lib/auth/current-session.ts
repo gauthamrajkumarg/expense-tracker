@@ -10,7 +10,7 @@ import {
 import { SessionConflictError } from "./session-store";
 import { getAuthServices } from "./runtime";
 import type { AuthSession, SessionStore } from "./types";
-import type { OidcClient } from "./oidc";
+import { OidcTerminalRefreshError, type OidcClient } from "./oidc";
 
 const RENEW_BEFORE = 60_000;
 interface CurrentSession {
@@ -72,7 +72,25 @@ export async function resolveCurrentSession(
           : null;
         if (owner) {
           try {
-            const replacement = await oidc.refresh(session, request.signal);
+            let replacement: AuthSession;
+            try {
+              replacement = await oidc.refresh(session, request.signal);
+            } catch (error) {
+              const winner = await sessions.read(id);
+              if (winner && winner.version > session.version && fresh(winner))
+                return winner;
+              if (!(error instanceof OidcTerminalRefreshError)) throw error;
+              // Cleanup must prove both ciphertext/version and current lease in
+              // one Lua operation. Explicit/global logout still delete unconditionally.
+              const removed = await sessions.deleteIfVersion(
+                id,
+                session.version,
+                owner,
+              );
+              if (removed) return null;
+              mayRefresh = false;
+              continue;
+            }
             request.signal.throwIfAborted();
             // Polling readers may slide the same version. Retry only our own
             // validated result while the atomic update still proves lease ownership.
@@ -94,17 +112,6 @@ export async function resolveCurrentSession(
               }
             }
             throw new SessionConflictError();
-          } catch {
-            const winner = await sessions.read(id).catch(() => null);
-            if (winner && winner.version > session.version && fresh(winner))
-              return winner;
-            // Cleanup must prove both ciphertext/version and current lease in
-            // one Lua operation. Explicit/global logout still delete unconditionally.
-            const removed = await sessions
-              .deleteIfVersion(id, session.version, owner)
-              .catch(() => true);
-            if (removed) return null;
-            mayRefresh = false;
           } finally {
             await sessions.releaseRefresh(id, owner).catch(() => undefined);
           }
