@@ -12,7 +12,7 @@ import { RedisSessionStore } from "./auth/session-store";
 import { MemoryRedis } from "./auth/redis-test-double.mjs";
 import { authEnv } from "../test/auth-env";
 import type { AuthSession } from "./auth/types";
-import type { OidcClient } from "./auth/oidc";
+import { OidcTerminalRefreshError, type OidcClient } from "./auth/oidc";
 
 vi.mock("server-only", () => ({}));
 const runtime = vi.hoisted(() => ({ getAuthServices: vi.fn() }));
@@ -276,7 +276,7 @@ describe("authenticated API proxy", () => {
   });
   it("returns 401 and clears the cookie after terminal refresh failure", async () => {
     await sessions.update(id, 1, fixture(false));
-    refresh.mockRejectedValueOnce(new Error("private-provider-detail"));
+    refresh.mockRejectedValueOnce(new OidcTerminalRefreshError());
     const fetcher = vi.fn(
       async () =>
         new Response("ok", { headers: { "content-type": "text/plain" } }),

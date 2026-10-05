@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { createOidcClient } from "./oidc";
+import { createOidcClient, OidcUnavailableError } from "./oidc";
 import { providerFixture } from "../../test/oidc-provider";
 import { authEnv } from "../../test/auth-env";
 vi.mock("server-only", () => ({}));
@@ -237,6 +237,55 @@ describe("server OIDC protocol", () => {
     await expect(client.refresh(current)).rejects.toThrow(
       "Authentication failed",
     );
+  });
+  it("classifies a throttled refresh as temporarily unavailable", async () => {
+    const provider = providerFixture();
+    let throttleRefresh = false;
+    const client = createOidcClient(authEnv, async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const body = new URLSearchParams(String(init?.body));
+      if (
+        throttleRefresh &&
+        url.pathname.endsWith("/token") &&
+        body.get("grant_type") === "refresh_token"
+      )
+        return Response.json(
+          { error: "temporarily_unavailable" },
+          { status: 429 },
+        );
+      return provider.fetcher(input, init);
+    });
+    const login = await client.begin("/");
+    provider.setLogin(login.url);
+    const session = await client.complete(
+      callback(login.transaction.state),
+      login.transaction,
+    );
+
+    throttleRefresh = true;
+    await expect(client.refresh(session)).rejects.toBeInstanceOf(
+      OidcUnavailableError,
+    );
+  });
+  it("positively classifies invalid_grant as terminal refresh rejection", async () => {
+    const { provider, client, login } = await setup();
+    const session = await client.complete(
+      callback(login.transaction.state),
+      login.transaction,
+    );
+    provider.failTokens();
+
+    const error: unknown = await client.refresh(session).then(
+      () => null,
+      (failure: unknown) => failure,
+    );
+
+    expect(error).toMatchObject({
+      name: "OidcTerminalRefreshError",
+      message: "Authentication failed",
+    });
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).cause).toBeUndefined();
   });
   it("posts RP-initiated logout with the ID token only in a server-side form", async () => {
     const { provider, client, login } = await setup();

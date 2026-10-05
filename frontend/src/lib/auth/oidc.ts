@@ -33,6 +33,13 @@ export class OidcUnavailableError extends Error {
   }
 }
 
+export class OidcTerminalRefreshError extends Error {
+  constructor() {
+    super("Authentication failed");
+    this.name = "OidcTerminalRefreshError";
+  }
+}
+
 export function createOidcClient(
   env: Record<string, string | undefined>,
   fetcher: typeof fetch = fetch,
@@ -92,7 +99,11 @@ export function createOidcClient(
           providerUnavailable = true;
           throw new OidcUnavailableError();
         });
-        if (response.status >= 500) {
+        if (
+          response.status === 408 ||
+          response.status === 429 ||
+          response.status >= 500
+        ) {
           providerUnavailable = true;
           await response.body?.cancel();
           throw new OidcUnavailableError();
@@ -187,13 +198,21 @@ export function createOidcClient(
         throw new Error("Invalid provider metadata");
       return await work(config, transport);
     } catch (error) {
+      const terminalRefresh =
+        name === "refresh" &&
+        error instanceof oidc.ResponseBodyError &&
+        error.error === "invalid_grant";
       category =
-        providerUnavailable || error instanceof OidcUnavailableError
+        providerUnavailable ||
+        error instanceof OidcUnavailableError ||
+        (name === "refresh" && !terminalRefresh)
           ? "dependency_unavailable"
           : "invalid_credentials";
       // Never retain dependency causes: they may contain credentials/response bodies.
+      if (terminalRefresh) throw new OidcTerminalRefreshError();
       if (providerUnavailable || error instanceof OidcUnavailableError)
         throw new OidcUnavailableError();
+      if (name === "refresh") throw new OidcUnavailableError();
       throw new Error("Authentication failed");
     } finally {
       logServerEvent({
