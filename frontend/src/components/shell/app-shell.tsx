@@ -6,7 +6,8 @@ import { FinancialAmount } from "@/components/ui/financial-amount";
 import { Skeleton } from "@/components/ui/skeleton";
 import { demoOverview } from "@/features/overview/demo-overview";
 import { MobileNavigation } from "./mobile-navigation";
-export function AppShell() {
+import type { ReactNode } from "react";
+export function AppShell({ accountControls }: { accountControls: ReactNode }) {
   return (
     <div className="bg-background text-foreground min-h-screen">
       <a
@@ -16,7 +17,7 @@ export function AppShell() {
         Skip to content
       </a>
       <header className="border-border bg-card/90 border-b">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4">
           <a href="#" className="flex items-center gap-2 font-bold">
             <WalletCards className="text-primary" aria-hidden="true" />
             Expense Tracker
@@ -29,6 +30,7 @@ export function AppShell() {
             <a href="#states">Experience states</a>
           </nav>
           <div className="flex items-center gap-1">
+            {accountControls}
             <ThemeToggle />
             <div className="md:hidden">
               <MobileNavigation />

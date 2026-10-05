@@ -2,9 +2,9 @@
 
 A privacy-first cross-border personal-finance application for freelancers and remote workers.
 
-## Sprint 0 status
+## Authentication foundation
 
-Sprint 0 provides a local full-stack skeleton: Next.js web, ASP.NET Core API, authenticated MongoDB, and OpenTelemetry. The Aspire AppHost is the primary development entry point; Docker Compose is a portable fallback.
+The application includes Keycloak authentication for the Next.js BFF and Expo mobile client, PostgreSQL identity persistence, encrypted Redis browser sessions, ASP.NET Core JWT validation and global logout. Aspire is the primary development entry point; Docker Compose is the portable fallback. The [authentication operating guide](docs/runbooks/authentication.md) covers private settings, login, revocation, readiness and exact automated/manual acceptance limits.
 
 ## Repository layout
 
@@ -12,6 +12,7 @@ Sprint 0 provides a local full-stack skeleton: Next.js web, ASP.NET Core API, au
 .
 ├── backend/    # ASP.NET Core Web API and supporting projects
 ├── frontend/   # Next.js, TypeScript, and Tailwind CSS web application
+├── mobile/     # Expo SDK 57 native authentication foundation
 ├── docs/       # Architecture and project documentation
 └── .github/    # GitHub repository configuration
 ```
@@ -26,19 +27,31 @@ Install these tools before starting local development:
 
 ## Start locally
 
-From a fresh clone, set the AppHost MongoDB credentials in .NET user secrets, then run:
+From a fresh clone, set all eight private AppHost parameters listed in the [local platform runbook](docs/runbooks/local-platform.md#prerequisites-and-private-settings), then run:
 
 ```bash
-dotnet user-secrets set "Parameters:mongodb-username" "local_user" --project backend/src/ExpenseTracker.AppHost
-dotnet user-secrets set "Parameters:mongodb-password" "choose-a-private-password" --project backend/src/ExpenseTracker.AppHost
 dotnet run --project backend/src/ExpenseTracker.AppHost --launch-profile http
 ```
 
-Replace the example password with a private value. Open the Aspire dashboard URL printed in the terminal, then the web app at http://localhost:3000/. API readiness at http://localhost:5000/health proves MongoDB connectivity. Stop with Ctrl+C. See the [local platform runbook](docs/runbooks/local-platform.md) for health checks, troubleshooting, telemetry, and the Compose fallback.
+Open the Aspire dashboard URL printed in the terminal, then the web app at http://localhost:3000/. API `/health` verifies MongoDB plus fresh exact-issuer metadata/JWKS; web `/health/ready` verifies Redis and OIDC. Process liveness remains dependency-independent. Stop with Ctrl+C. See the [local platform runbook](docs/runbooks/local-platform.md) for telemetry and the Compose fallback.
 
 ## API contract workflow
 
 ASP.NET Core OpenAPI is the authoritative HTTP contract. The committed, generator-owned TypeScript definitions are at `frontend/src/lib/api/generated/schema.d.ts`; do not edit them by hand. From the repository root, run `npm --prefix frontend run api:generate` after an endpoint or transport response change and `npm --prefix frontend run api:check` to verify the committed output. Include backend contract changes and generated output in the same pull request. The [development guide](docs/development.md#generated-api-contract) covers prerequisites, frontend-directory commands, and troubleshooting.
+
+## Native authentication development
+
+The `mobile/` app uses Expo SDK 57 and the public Keycloak client `expense-tracker-mobile`. From the monorepo root run `npm --prefix mobile ci`, copy `mobile/.env.example` to `mobile/.env.local`, then create a development build with `npm --prefix mobile run android` (Android SDK/emulator required) or `npm --prefix mobile run ios` (macOS/Xcode required). Start an installed build with `npm --prefix mobile start`. Expo Go cannot provide the registered custom callback; use a native development build. The exact registered callback is `expensetracker://auth/callback`.
+
+Start the documented Aspire/Compose identity topology first. Set `EXPO_PUBLIC_OIDC_ISSUER` and `EXPO_PUBLIC_API_BASE_URL` to endpoints reachable from the device. On an Android emulator the host is normally `10.0.2.2`; an iOS simulator can normally use `localhost`; physical devices need a reachable host/DNS name. Keycloak must publish the **same exact issuer** in discovery and access tokens as the app and API expect; changing only the mobile URL is insufficient. Align the local Keycloak public hostname and API issuer configuration for the chosen host. These variables contain public URLs only; never add a client secret. Release builds require explicit HTTPS URLs, while local HTTP is permitted only in development builds.
+
+Sign in opens the system authentication browser with S256 PKCE; registration and password recovery use Keycloak’s pages. Access/ID tokens stay in memory and only refresh credentials go to device-only SecureStore. Current-device logout clears local credentials and posts logout to Keycloak; a fixed error reports incomplete remote sign out. All-device logout calls the typed protected API first, retains credentials for explicit retry on temporary failure, and clears them after confirmed revocation. Already-issued access tokens can remain valid for up to 15 minutes. The mobile API consumes the existing generated contract via a type-only import, so build from the full monorepo checkout.
+
+Logout and browser deadlines discard pending login results, including delayed request preparation. Expo SDK 57 cannot programmatically dismiss Android Custom Tabs: close or return from the old tab before retrying sign in, because Expo keeps its authentication lock until that tab settles. Late callbacks cannot restore credentials. iOS dismissal is best effort. Task 9 physical-device smoke must verify Android timeout/logout, late return, manual close and subsequent retry, along with the real provider callback and secure storage.
+
+Run `npm --prefix mobile run format:check`, `npm --prefix mobile run lint`, `npm --prefix mobile run typecheck`, `npm --prefix mobile test`, and `npm --prefix mobile run export` for static/unit/build verification. Real system-browser redirects, OS secure storage, and provider-wide revocation still require the device/provider smoke suite.
+
+Both npm audit modes currently flag Expo 57 host-tooling chains involving [braces](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm), [node-forge](https://github.com/advisories/GHSA-86w9-cpqp-85rv), and [uuid through xcode](https://github.com/advisories/GHSA-w5hq-g745-h8pq). The affected npm modules are absent from the verified Android/iOS exports. Preserve the Expo-compatible lockfile; monitor upstream Expo/xcode remediation and re-audit compatible updates. Do not apply npm’s suggested SDK downgrade or process untrusted glob patterns/certificates through the affected host tools.
 
 ## Local configuration
 
@@ -62,6 +75,7 @@ The required settings are:
 - `MongoDb:DatabaseName`: MongoDB database used by the backend
 - Browser API path: the frontend always calls the same-origin relative `/api` path; Aspire, Compose, or the deployment gateway supplies environment-specific routing
 - `API_BASE_URL` (required at server startup): server-only upstream for the Next.js proxy; never expose it with a `NEXT_PUBLIC_` prefix. Builds do not require it.
+- Web authentication also requires `OIDC_ISSUER`, `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, `APP_ORIGIN`, `REDIS_URL` and `SESSION_ENCRYPTION_KEY`. Before standalone `npm --prefix frontend run dev`, replace the template's three private sentinels with matching realm/Redis credentials and an independently generated 64-hex session key; follow [local setup](docs/configuration.md#local-setup) for reachable host-local services.
 
 Local configuration files are ignored by Git. Only the `appsettings.Local.example.json` and `.env.example` templates should be committed. Browser builds contain no environment-specific API origin, so one web image can be promoted unchanged between environments. Deployment environment variables use `MongoDb__ConnectionString` and `MongoDb__DatabaseName` and override the local JSON file. See [docs/configuration.md](docs/configuration.md) for the configuration contract and validation rules.
 

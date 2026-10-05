@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using ExpenseTracker.Application.Abstractions;
+using ExpenseTracker.Api.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -13,6 +15,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using OpenTelemetry;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Trace;
@@ -210,7 +214,15 @@ public sealed class ServiceDefaultsTests
                 var values = new Dictionary<string, string?>
                 {
                     ["MongoDb:ConnectionString"] = "mongodb://localhost:27017",
-                    ["MongoDb:DatabaseName"] = "expense_tracker_test"
+                    ["MongoDb:DatabaseName"] = "expense_tracker_test",
+                    ["Authentication:Issuer"] = TestApiFactory.Issuer,
+                    ["Authentication:MetadataAddress"] = $"{TestApiFactory.MetadataIssuer}/.well-known/openid-configuration",
+                    ["Authentication:Audience"] = TestApiFactory.Audience,
+                    ["KeycloakAdmin:BaseUrl"] = "https://internal-identity.example.test",
+                    ["KeycloakAdmin:Realm"] = "expense-tracker",
+                    ["KeycloakAdmin:ClientId"] = "test-session-admin",
+                    ["KeycloakAdmin:ClientSecret"] = "test-only-client-secret",
+                    ["ConnectionStrings:redis"] = "localhost:6379"
                 };
                 if (overrides is not null)
                 {
@@ -235,6 +247,12 @@ public sealed class ServiceDefaultsTests
             {
                 services.RemoveAll<IDataStoreReadiness>();
                 services.AddSingleton<IDataStoreReadiness>(new HealthyDataStore());
+                services.RemoveAll<AuthenticationReadinessHealthCheck>();
+                services.AddSingleton<AuthenticationReadinessHealthCheck>(provider => new(
+                    new HttpClient(new TestApiFactory.ReadinessHandler()), provider.GetRequiredService<IConfiguration>()));
+                services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+                    options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(
+                        new OpenIdConnectConfiguration { Issuer = TestApiFactory.Issuer }));
                 if (spanProcessor is not null)
                 {
                     services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(spanProcessor));

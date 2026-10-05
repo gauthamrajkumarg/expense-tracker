@@ -39,19 +39,41 @@ def run_api(
             "ASPNETCORE_ENVIRONMENT": "Production",
             "DOTNET_ENVIRONMENT": "Production",
             "ASPNETCORE_URLS": "http://127.0.0.1:0",
+            # These checks isolate Mongo configuration precedence, not provider
+            # connectivity. Supply validated, deliberately non-live auth inputs.
+            "Authentication__Issuer": "https://identity.example.invalid/realms/expense-tracker",
+            "Authentication__MetadataAddress": "https://identity.example.invalid/realms/expense-tracker/.well-known/openid-configuration",
+            "Authentication__Audience": "expense-tracker-api",
+            "KeycloakAdmin__BaseUrl": "https://identity.example.invalid",
+            "KeycloakAdmin__Realm": "expense-tracker",
+            "KeycloakAdmin__ClientId": "expense-tracker-session-admin",
+            "KeycloakAdmin__ClientSecret": "synthetic-configuration-check-only",
+            "ConnectionStrings__redis": "localhost:6379,password=synthetic-configuration-check-only,abortConnect=false",
+            "Logging__EventLog__LogLevel__Default": "None",
+            "Logging__EventLog__LogLevel__Microsoft": "None",
         }
     )
     if environment_overrides:
         environment.update(environment_overrides)
 
-    process = subprocess.Popen(
-        ["dotnet", str(API_DLL), *arguments],
-        cwd=API_DIRECTORY,
-        env=environment,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
+    # Invalid startup deliberately throws. Suppress Windows' inherited crash
+    # dialog so an unattended check observes process exit, not a modal wait.
+    old_error_mode = None
+    if os.name == "nt":
+        import ctypes
+        old_error_mode = ctypes.windll.kernel32.SetErrorMode(0x0002)
+    try:
+        process = subprocess.Popen(
+            ["dotnet", str(API_DLL), *arguments],
+            cwd=API_DIRECTORY,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+    finally:
+        if old_error_mode is not None:
+            ctypes.windll.kernel32.SetErrorMode(old_error_mode)
 
     try:
         output, _ = process.communicate(timeout=15)

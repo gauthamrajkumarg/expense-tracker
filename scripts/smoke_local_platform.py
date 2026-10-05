@@ -19,15 +19,19 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 PROJECT_NAME = re.compile(r"[a-z][a-z0-9_-]*\Z")
 EXPORT_LINE = re.compile(r'\b(?:Traces|TracesExporter)\s+(\{[^\n]*\})')
 CHECKS = (
-    ("web root", "http://127.0.0.1:3000/"),
+    ("web root", "http://localhost:3000/"),
+    ("web liveness", "http://localhost:3000/health/live"),
+    ("web readiness", "http://localhost:3000/health/ready"),
     ("API liveness", "http://127.0.0.1:5000/alive"),
     ("API readiness", "http://127.0.0.1:5000/health"),
     ("API OpenAPI", "http://127.0.0.1:5000/openapi/v1.json"),
     ("direct API status", "http://127.0.0.1:5000/api/status"),
-    ("web API proxy", "http://127.0.0.1:3000/api/status"),
+    ("signed-out web API proxy", "http://localhost:3000/api/status"),
 )
 
 
@@ -64,11 +68,12 @@ class _DeadlineSocket:
 
 
 class LocalPlatformSmoke:
-    def __init__(self, project_name: str, remove_volumes: bool = False) -> None:
+    def __init__(self, project_name: str, remove_volumes: bool = False, *, authentication: bool = False) -> None:
         if not PROJECT_NAME.fullmatch(project_name):
             raise ValueError("Compose project name must start with a lowercase letter and contain only lowercase letters, digits, _ or -")
         self.project_name = project_name
         self.remove_volumes = remove_volumes
+        self.authentication = authentication
         self._run_started_at = ""
 
     @staticmethod
@@ -92,7 +97,7 @@ class LocalPlatformSmoke:
             stderr=subprocess.PIPE if capture else subprocess.DEVNULL,
         )
 
-    def _probe(self, url: str, deadline: float) -> bytes:
+    def _probe(self, url: str, deadline: float, expected_status: int = 200) -> bytes:
         parsed = urllib.parse.urlsplit(url)
         if parsed.scheme != "http" or not parsed.hostname or not parsed.port:
             raise ValueError("smoke probe requires a fixed HTTP host and port")
@@ -107,7 +112,7 @@ class LocalPlatformSmoke:
             response = http.client.HTTPResponse(_DeadlineSocket(connection, deadline))
             response.begin()
             self._remaining(deadline)
-            if response.status != 200:
+            if response.status != expected_status:
                 raise ValueError(f"HTTP {response.status}")
             body = bytearray()
             while len(body) < 4096:
@@ -150,15 +155,12 @@ class LocalPlatformSmoke:
         statuses: dict[str, bytes] = {}
         for label, url in CHECKS:
             try:
-                body = self._probe(url, deadline)
-                if label in ("direct API status", "web API proxy") and not self._valid_status(body):
+                body = self._probe(url, deadline, 401 if label == "signed-out web API proxy" else 200)
+                if label == "direct API status" and not self._valid_status(body):
                     raise ValueError("unexpected status payload")
                 statuses[label] = body
             except (OSError, ValueError, http.client.HTTPException) as error:
                 return False, f"{label}: {type(error).__name__}"
-
-        if statuses["direct API status"] != statuses["web API proxy"]:
-            return False, "web API proxy: response differs from direct API"
 
         try:
             logs = self._compose("logs", "--no-color", "--no-log-prefix", "--since", self._run_started_at,
@@ -197,14 +199,43 @@ class LocalPlatformSmoke:
         ):
             try:
                 result = self._compose(*args, timeout=10.0, capture=True)
-                excerpt = self._redact(result.stdout or "")[:4000]
-                print(f"{label}:\n{excerpt}", file=sys.stderr)
+                # Raw provider/framework logs can include new credential formats.
+                # Diagnostics report categories only; live tests inspect privately.
+                print(f"{label}: captured privately ({len((result.stdout or '').splitlines())} lines)", file=sys.stderr)
             except FileNotFoundError:
                 print(f"{label}: Docker CLI unavailable", file=sys.stderr)
             except (OSError, subprocess.SubprocessError):
                 print(f"{label}: unavailable", file=sys.stderr)
 
-    def run(self, timeout_seconds: float = 180.0) -> bool:
+    def _check_static_authentication(self, deadline: float) -> None:
+        # Installed dependency suites prove callback/CSRF/refresh-lock and native
+        # stale-result/deep-link contracts. Their output remains private.
+        for directory in ("frontend", "mobile"):
+            executable = ROOT / directory / "node_modules/vitest/vitest.mjs"
+            try:
+                subprocess.run(["node", str(executable), "run"], cwd=ROOT / directory,
+                    check=True, capture_output=True, text=True, timeout=self._remaining(deadline))
+            except (OSError, subprocess.SubprocessError):
+                raise RuntimeError("Static authentication checks failed") from None
+
+    def _check_authentication(self, deadline: float) -> None:
+        from scripts.auth_topology import AuthTopologySmoke
+        self._check_static_authentication(deadline)
+        credentials = {}
+        path = ROOT / ".env"
+        if path.is_file():
+            for line in path.read_text(encoding="utf8").splitlines():
+                key, separator, value = line.partition("=")
+                if separator:
+                    credentials[key.strip()] = value.strip().strip('\"\'')
+        credentials.update({key: value for key, value in os.environ.items() if key.startswith("KEYCLOAK_")
+            or key in ("MONGO_ROOT_USERNAME", "MONGO_ROOT_PASSWORD", "REDIS_PASSWORD", "SESSION_ENCRYPTION_KEY")})
+        required = ("KEYCLOAK_ADMIN_PASSWORD", "KEYCLOAK_WEB_CLIENT_SECRET")
+        if not all(credentials.get(key) and credentials[key] != "__SET_IN_IGNORED_DOT_ENV__" for key in required):
+            raise ValueError("Authentication smoke requires disposable private settings")
+        AuthTopologySmoke(self, credentials, deadline).run()
+
+    def run(self, timeout_seconds: float = 600.0) -> bool:
         if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("timeout-seconds must be finite and positive")
         deadline = time.monotonic() + timeout_seconds
@@ -225,6 +256,14 @@ class LocalPlatformSmoke:
                     break
                 time.sleep(min(delay, remaining))
                 delay = min(delay * 2, 5.0)
+            if success and self.authentication:
+                try:
+                    self._check_authentication(deadline)
+                except Exception as error:
+                    success = False
+                    from scripts.auth_topology import AuthSmokeFailure
+                    failed_check = (f"authentication topology ({error})"
+                        if isinstance(error, AuthSmokeFailure) else "authentication topology")
             if not success:
                 print(f"FAIL {failed_check}: timeout after {timeout_seconds:g} seconds", file=sys.stderr)
                 self._diagnostics()
@@ -252,17 +291,20 @@ class LocalPlatformSmoke:
             for label, _ in CHECKS:
                 print(f"PASS {label}")
             print("PASS Collector application trace export")
+            if self.authentication:
+                print("PASS real-provider authentication topology (device acceptance remains manual)")
         return success and cleanup_ok
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-name", required=True)
-    parser.add_argument("--timeout-seconds", type=float, default=180.0)
+    parser.add_argument("--timeout-seconds", type=float, default=600.0)
     parser.add_argument("--remove-volumes", action="store_true")
+    parser.add_argument("--platform-only", action="store_true", help="Skip provider flows explicitly; does not prove authentication")
     args = parser.parse_args(argv)
     try:
-        smoke = LocalPlatformSmoke(args.project_name, args.remove_volumes)
+        smoke = LocalPlatformSmoke(args.project_name, args.remove_volumes, authentication=not args.platform_only)
         return 0 if smoke.run(args.timeout_seconds) else 1
     except ValueError as error:
         parser.error(str(error))

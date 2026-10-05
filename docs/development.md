@@ -48,7 +48,7 @@ Do not bypass the hook as a normal workflow. The same checks run in GitHub Actio
 
 ## Frontend
 
-Use Node.js 24.21.0 and npm 11.20.0. Install with `npm --prefix frontend ci`, copy `frontend/.env.example` to the ignored `frontend/.env.local` for direct development, start with `npm --prefix frontend run dev`, and run `format:check`, `lint`, `typecheck`, `test`, and `build` before opening a PR. Pre-commit runs the first four verification commands for frontend changes; CI also runs the production build.
+Use Node.js 24.21.0 and npm 11.20.0. Install with `npm --prefix frontend ci`, copy `frontend/.env.example` to the ignored `frontend/.env.local` for direct development, and fill its three private authentication placeholders as described in [configuration](configuration.md#local-setup). Use reachable host-local Keycloak, Redis and API services, start with `npm --prefix frontend run dev`, and run `format:check`, `lint`, `typecheck`, `test`, and `build` before opening a PR. Pre-commit runs the first four verification commands for frontend changes; CI also runs the production build.
 
 The component foundation uses selective repository-owned shadcn/Radix primitives and semantic Tailwind tokens. Storybook and charts are deferred until product requirements justify them.
 
@@ -82,13 +82,13 @@ For an API contract change:
 
 If generation fails, use the reported stage to narrow the cause:
 
-| Stage or message | Check |
-| --- | --- |
-| `dotnet build` or missing `dotnet` | Install the SDK selected by `backend/global.json`, restore the API project, then inspect API compile/startup errors. Generation supplies safe design-time settings and must not need a live MongoDB service. |
-| Expected OpenAPI document missing or ambiguous | Confirm the API emits exactly one `ExpenseTracker.Api.json` for `v1`; inspect endpoint metadata and build-time OpenAPI configuration. The intermediate OpenAPI JSON is temporary. |
-| `openapi-typescript` | Run `npm --prefix frontend ci`, then inspect the reported schema/type generation error. Do not patch generated definitions manually. |
-| Generated-client formatting or atomic replacement | Check the pinned npm dependencies and filesystem permissions. A failed generate leaves the prior committed file intact. |
-| Missing or stale output from `api:check` | Run `npm --prefix frontend run api:generate`, review and commit the diff, then rerun `api:check`. Check mode never changes the file. |
+| Stage or message                                  | Check                                                                                                                                                                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `dotnet build` or missing `dotnet`                | Install the SDK selected by `backend/global.json`, restore the API project, then inspect API compile/startup errors. Generation supplies safe design-time settings and must not need a live MongoDB service. |
+| Expected OpenAPI document missing or ambiguous    | Confirm the API emits exactly one `ExpenseTracker.Api.json` for `v1`; inspect endpoint metadata and build-time OpenAPI configuration. The intermediate OpenAPI JSON is temporary.                            |
+| `openapi-typescript`                              | Run `npm --prefix frontend ci`, then inspect the reported schema/type generation error. Do not patch generated definitions manually.                                                                         |
+| Generated-client formatting or atomic replacement | Check the pinned npm dependencies and filesystem permissions. A failed generate leaves the prior committed file intact.                                                                                      |
+| Missing or stale output from `api:check`          | Run `npm --prefix frontend run api:generate`, review and commit the diff, then rerun `api:check`. Check mode never changes the file.                                                                         |
 
 The frontend CI job restores the pinned .NET and npm dependencies and performs `api:check` before linting, typechecking, tests, and the production build. The scoped pre-commit `api-contract` hook also checks without rewriting output.
 
@@ -114,4 +114,10 @@ python -m unittest discover tests/platform -v
 docker compose --env-file .env.example config --quiet
 ```
 
-The Compose render uses sentinel values only to validate configuration; it does not start services. For the end-to-end smoke, create a private ignored `.env` as shown in the runbook and run `python scripts/smoke_local_platform.py --project-name expense-tracker-local-smoke --timeout-seconds 180 --remove-volumes`. The smoke's project name must be dedicated because volume removal is destructive for that project. Stop any normal Compose instance first to free ports 3000 and 5000.
+The Compose render uses sentinel values only to validate configuration; it does not start services. For the end-to-end smoke, create a private ignored `.env` as shown in the runbook and run `python scripts/smoke_local_platform.py --project-name expense-tracker-local-smoke --timeout-seconds 600 --remove-volumes`. The smoke's project name must be dedicated because volume removal is destructive for that project. Stop any normal Compose instance first to free ports 3000, 5000 and 8080.
+
+## Authentication and mobile gates
+
+See the [authentication operating guide](runbooks/authentication.md) for the complete 600-second Compose authentication smoke, automatic cached-image backend provider test, explicit `AUTH_LIVE_TESTS=1` mode, safe private settings and physical-device acceptance. A shorter 180-second budget can be used with `--platform-only`; only the complete mode demonstrates real provider flows. Default backend runs never pull images, report one explicit prerequisite skip when unavailable, and auto-run against cached Docker prerequisites. Explicit live mode fails if startup or deterministic cleanup cannot complete. Source/protocol tests and exports do not establish a physical system-browser or OS SecureStore run.
+
+Also run `npm --prefix mobile ci`, `format:check`, `lint`, `typecheck`, `test`, Expo compatibility validation and both Android/iOS exports from the monorepo. Run full and omit-dev audits for frontend and mobile; retain the documented accepted upstream host-tool advisories without suppression or incompatible downgrades. The generated API schema remains a type-only mobile import. Follow the operating guide's Android manual-close/late-return/retry and optional iOS shared-prompt ownership checks before device acceptance.

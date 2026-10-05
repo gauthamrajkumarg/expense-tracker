@@ -1,4 +1,6 @@
+using ExpenseTracker.Api.Authentication;
 using ExpenseTracker.Api.Contracts;
+using ExpenseTracker.Api.Endpoints;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Infrastructure;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -11,8 +13,15 @@ builder.Configuration
     .AddCommandLine(args);
 
 builder.AddServiceDefaults();
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
+builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment);
+builder.Services.AddAccountSessionRateLimiting();
+// Dedicated transport: no redirects, retries, credential logging or cached readiness.
+builder.Services.AddSingleton(services => new AuthenticationReadinessHealthCheck(
+    new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    { Timeout = TimeSpan.FromSeconds(5) }, services.GetRequiredService<IConfiguration>()));
 builder.Services.AddHealthChecks()
+    .AddCheck<AuthenticationReadinessHealthCheck>("authentication", timeout: TimeSpan.FromSeconds(5))
     .AddCheck<MongoDbHealthCheck>(
         "mongodb",
         failureStatus: HealthStatus.Unhealthy,
@@ -21,12 +30,17 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
 
 app.MapDefaultEndpoints();
+app.MapAccountSessionEndpoints();
 app.MapGet("/api/status", () => TypedResults.Ok(new ApiStatusResponse("ExpenseTracker.Api", "running")))
     .WithName("GetApiStatus")
     .Produces<ApiStatusResponse>(StatusCodes.Status200OK, "application/json");

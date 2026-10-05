@@ -173,6 +173,28 @@ describe("API contract generation", () => {
     expect(calls[0].options.env.MongoDb__DatabaseName).toBe(
       "openapi-generation",
     );
+    expect(calls[0].options.env.Authentication__Issuer).toBe(
+      "https://openapi-generation.invalid/realms/expense-tracker",
+    );
+    expect(calls[0].options.env.KeycloakAdmin__BaseUrl).toBe(
+      "https://openapi-generation.invalid",
+    );
+    expect(calls[0].options.env.KeycloakAdmin__Realm).toBe("expense-tracker");
+    expect(calls[0].options.env.KeycloakAdmin__ClientId).toBe(
+      "openapi-generation",
+    );
+    expect(calls[0].options.env.KeycloakAdmin__ClientSecret).toBe(
+      "design-time-only",
+    );
+    expect(calls[0].options.env.ConnectionStrings__redis).toBe(
+      "openapi-generation.invalid:6379",
+    );
+    expect(calls[0].options.env.Authentication__MetadataAddress).toBe(
+      "https://openapi-generation.invalid/realms/expense-tracker/.well-known/openid-configuration",
+    );
+    expect(calls[0].options.env.Authentication__Audience).toBe(
+      "expense-tracker-api",
+    );
     expect(process.env.MongoDb__ConnectionString).toBe(prior);
     expect(calls[1].file).toBe(process.execPath);
     expect(calls[1].args[0]).toBe(paths.generatorCli);

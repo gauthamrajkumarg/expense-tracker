@@ -10,6 +10,8 @@ on:
       - ".dockerignore"
       - "deploy/**"
       - "scripts/smoke_local_platform.py"
+      - "scripts/auth*.py"
+      - "mobile/**"
       - "tests/platform/**"
       - "docs/runbooks/local-platform.md"
       - ".github/workflows/backend-ci.yml"
@@ -27,6 +29,8 @@ on:
       - ".dockerignore"
       - "deploy/**"
       - "scripts/smoke_local_platform.py"
+      - "scripts/auth*.py"
+      - "mobile/**"
       - "tests/platform/**"
       - "docs/runbooks/local-platform.md"
       - ".github/workflows/backend-ci.yml"
@@ -76,24 +80,46 @@ jobs:
 
   compose-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     needs: [platform-contract, container-build]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.19.0"
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: backend/global.json
+      - name: Install pinned authentication test dependencies
+        run: |
+          npm install --global npm@11.20.0
+          npm ci --prefix frontend
+          npm ci --prefix mobile
       - name: Create disposable Compose credentials
         shell: bash
         run: |
           umask 077
           printf 'MONGO_ROOT_USERNAME=ci_user\nMONGO_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+          printf 'KEYCLOAK_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'KEYCLOAK_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'KEYCLOAK_WEB_CLIENT_SECRET=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'REDIS_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'SESSION_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
       - name: Run isolated Compose smoke
         shell: bash
         run: |
           set -o pipefail
           mkdir -p ci-artifacts
-          python scripts/smoke_local_platform.py --project-name expense-tracker-ci --timeout-seconds 180 --remove-volumes 2>&1 | tee ci-artifacts/compose-smoke.log
+          python scripts/smoke_local_platform.py --project-name expense-tracker-ci --timeout-seconds 600 --remove-volumes 2>&1 | tee ci-artifacts/compose-smoke.log
+      - name: Require real JWT and provider integration
+        working-directory: backend
+        env:
+          AUTH_LIVE_TESTS: "1"
+        run: dotnet test tests/ExpenseTracker.IntegrationTests --filter FullyQualifiedName~KeycloakAuthenticationTests
       - name: Capture Compose status on failure
         if: failure()
         shell: bash

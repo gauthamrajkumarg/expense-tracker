@@ -3,8 +3,9 @@ export async function register(): Promise<void> {
     return;
   }
 
-  const { readServerConfig } = await import("./config/server");
+  const { readServerConfig, readAuthConfig } = await import("./config/server");
   readServerConfig(process.env);
+  readAuthConfig(process.env);
 
   const { installTelemetryShutdownHandlers, startTelemetry } =
     await import("./instrumentation.node");

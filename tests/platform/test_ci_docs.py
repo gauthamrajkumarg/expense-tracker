@@ -1,7 +1,13 @@
 """Guard the platform CI gates and fresh-clone instructions."""
 
 from pathlib import Path
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
 import unittest
 
 
@@ -9,6 +15,44 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class PlatformCiDocsTests(unittest.TestCase):
+    def test_ci_disposable_credentials_cover_required_compose_inputs(self) -> None:
+        workflow = (ROOT / ".github/workflows/platform-ci.yml").read_text(encoding="utf-8")
+        step = workflow.split("      - name: Create disposable Compose credentials\n", 1)[1]
+        step = step.split("      - name:", 1)[0]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        shell = shutil.which("bash") or shutil.which("sh")
+        if not shell and os.name == "nt" and shutil.which("git"):
+            candidate = Path(shutil.which("git")).parents[1] / "usr/bin/sh.exe"
+            if candidate.is_file():
+                shell = str(candidate)
+        if not shell:
+            self.skipTest("Workflow execution requires a POSIX shell; Ubuntu CI supplies one")
+
+        # Portable Git on Windows supplies sh but omits openssl. Use Python's
+        # real cryptographic RNG only for that absent command; execute the
+        # workflow's actual formatting, redirects, and file permissions.
+        if not shutil.which("openssl"):
+            script = """openssl() {
+              "$CI_TEST_PYTHON" -c 'import secrets,sys; assert sys.argv[1:3] == ["rand", "-hex"]; print(secrets.token_hex(int(sys.argv[3])))' "$@"
+            }
+            """ + script
+        environment = {**os.environ, "CI_TEST_PYTHON": sys.executable}
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run([shell, "-ec", script], cwd=directory, env=environment,
+                           check=True, capture_output=True, text=True)
+            path = Path(directory) / ".env"
+            values = dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines())
+            required = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", (ROOT / "compose.yaml").read_text(encoding="utf-8")))
+            self.assertEqual(set(values), required)
+            self.assertEqual(values["MONGO_ROOT_USERNAME"], "ci_user")
+            for name in required - {"MONGO_ROOT_USERNAME"}:
+                expected_length = 64 if name == "SESSION_ENCRYPTION_KEY" else 48
+                self.assertTrue(re.fullmatch(r"[0-9a-f]{" + str(expected_length) + r"}", values[name]), name)
+            secrets = [values[name] for name in required - {"MONGO_ROOT_USERNAME"}]
+            self.assertEqual(len(secrets), len(set(secrets)), "CI credentials must be independent")
+            if os.name != "nt":
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_generated_contract_has_stable_checkout_line_endings(self) -> None:
         attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
         self.assertRegex(
@@ -45,7 +89,7 @@ class PlatformCiDocsTests(unittest.TestCase):
             "docker build -f backend/Dockerfile",
             "docker build -f frontend/Dockerfile",
             "--entrypoint id",
-            "--timeout-seconds 180",
+            "--timeout-seconds 600",
             "--remove-volumes",
             "--project-name expense-tracker-ci",
             "down --remove-orphans --volumes",
@@ -192,7 +236,7 @@ class PlatformCiDocsTests(unittest.TestCase):
         ):
             self.assertIn(fragment, runbook)
         self.assertRegex(runbook, r"(?i)destructive.*--volumes|--volumes.*destructive")
-        self.assertIn("| Compose service | Host port | Purpose |", runbook)
+        self.assertRegex(runbook, r"\|\s*Compose service\s*\|\s*Host port\s*\|\s*Purpose\s*\|")
         for port in ("3000", "5000", "4317", "4318"):
             self.assertRegex(runbook, rf"(?m)^\|[^\n]*\b{port}\b[^\n]*\|$")
 

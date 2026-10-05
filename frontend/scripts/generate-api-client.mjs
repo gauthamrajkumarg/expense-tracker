@@ -196,6 +196,16 @@ export async function runContractGeneration(options = {}) {
             ...toolEnvironment(),
             MongoDb__ConnectionString: designTimeUri,
             MongoDb__DatabaseName: "openapi-generation",
+            Authentication__Issuer:
+              "https://openapi-generation.invalid/realms/expense-tracker",
+            Authentication__MetadataAddress:
+              "https://openapi-generation.invalid/realms/expense-tracker/.well-known/openid-configuration",
+            Authentication__Audience: "expense-tracker-api",
+            KeycloakAdmin__BaseUrl: "https://openapi-generation.invalid",
+            KeycloakAdmin__Realm: "expense-tracker",
+            KeycloakAdmin__ClientId: "openapi-generation",
+            KeycloakAdmin__ClientSecret: "design-time-only",
+            ConnectionStrings__redis: "openapi-generation.invalid:6379",
           },
           shell: false,
         },
