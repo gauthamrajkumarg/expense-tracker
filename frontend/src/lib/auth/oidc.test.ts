@@ -267,6 +267,45 @@ describe("server OIDC protocol", () => {
       OidcUnavailableError,
     );
   });
+  it("does not wait for a throttled response body to finish cancelling", async () => {
+    const provider = providerFixture();
+    let throttleRefresh = false;
+    const client = createOidcClient(authEnv, async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const body = new URLSearchParams(String(init?.body));
+      if (
+        throttleRefresh &&
+        url.pathname.endsWith("/token") &&
+        body.get("grant_type") === "refresh_token"
+      )
+        return new Response(
+          new ReadableStream({
+            cancel: () => new Promise<void>(() => {}),
+          }),
+          { status: 429 },
+        );
+      return provider.fetcher(input, init);
+    });
+    const login = await client.begin("/");
+    provider.setLogin(login.url);
+    const session = await client.complete(
+      callback(login.transaction.state),
+      login.transaction,
+    );
+
+    throttleRefresh = true;
+    const result = await Promise.race([
+      client.refresh(session).then(
+        () => null,
+        (error: unknown) => error,
+      ),
+      new Promise<"timeout">((resolve) =>
+        setTimeout(() => resolve("timeout"), 100),
+      ),
+    ]);
+
+    expect(result).toBeInstanceOf(OidcUnavailableError);
+  });
   it("positively classifies invalid_grant as terminal refresh rejection", async () => {
     const { provider, client, login } = await setup();
     const session = await client.complete(

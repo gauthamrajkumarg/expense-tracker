@@ -105,7 +105,7 @@ export function createOidcClient(
           response.status >= 500
         ) {
           providerUnavailable = true;
-          await response.body?.cancel();
+          void response.body?.cancel().catch(() => {});
           throw new OidcUnavailableError();
         }
         // Only RP logout may return a redirect, and it must be the registered
