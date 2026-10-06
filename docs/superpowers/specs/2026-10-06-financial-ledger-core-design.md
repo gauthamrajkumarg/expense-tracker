@@ -1,7 +1,7 @@
 # Financial Ledger Core and Quick Entry Design
 
 **Date:** 2026-10-06  
-**Status:** Proposed for review  
+**Status:** Accepted  
 **Target:** Sprint 2, delivered as a sequence of independently reviewable vertical slices
 
 ## Purpose
