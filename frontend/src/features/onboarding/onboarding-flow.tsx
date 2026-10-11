@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { AccountFields, AccountForm } from "@/features/accounts/account-form";
 import { CategoryManager } from "@/features/categories/category-manager";
+import { TransactionWorkspace } from "@/features/transactions/transaction-workspace";
 import {
   LedgerError,
   ledgerApi,
@@ -204,13 +205,7 @@ export function OnboardingFlow({
             A little clarity, one account at a time. Your home currency is{" "}
             {data.profile.homeCurrency}.
           </p>
-          <Card>
-            <h2 className="text-xl font-bold">Transactions</h2>
-            <p className="text-muted-foreground mt-2">
-              Your accounts are ready. Transaction capture and history will live
-              here.
-            </p>
-          </Card>
+          <TransactionWorkspace />
         </section>
         <section
           id="accounts"

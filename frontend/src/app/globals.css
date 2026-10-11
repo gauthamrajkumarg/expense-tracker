@@ -95,6 +95,62 @@ a:hover {
 .financial-number {
   font-variant-numeric: tabular-nums;
 }
+.workspace-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(0 0 0 / 55%);
+}
+.workspace-sheet,
+.workspace-dialog {
+  position: fixed;
+  z-index: 51;
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  background: var(--card);
+  padding: 1rem;
+  overscroll-behavior: contain;
+}
+.workspace-sheet {
+  inset: 0;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+  align-content: start;
+}
+.workspace-dialog {
+  inset: 5dvh 1rem auto;
+  max-height: 90dvh;
+  border: 1px solid var(--border);
+  border-radius: 1.5rem;
+}
+.workspace-sheet :focus-visible,
+.workspace-dialog :focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.transaction-table {
+  display: none;
+}
+@media (min-width: 64rem) {
+  .workspace-sheet {
+    inset: 0 0 0 auto;
+    width: min(36rem, 100%);
+    padding: 2rem;
+    border-left: 1px solid var(--border);
+  }
+  .workspace-dialog {
+    inset-inline: max(1rem, calc((100vw - 36rem) / 2));
+    padding: 2rem;
+  }
+  .transaction-table {
+    display: table;
+  }
+  .transaction-cards {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

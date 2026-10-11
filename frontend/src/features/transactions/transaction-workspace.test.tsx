@@ -1,0 +1,280 @@
+import { render, screen, waitFor, within, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { transaction, installTransactions } from "./test-fixtures";
+import { TransactionWorkspace } from "./transaction-workspace";
+beforeEach(() => window.history.replaceState(null, "", "/"));
+afterEach(() => vi.unstubAllGlobals());
+it("shows loading then equivalent semantic table/cards with separate currencies and non-color cues", async () => {
+  installTransactions(async (request) =>
+    new URL(request.url).pathname === "/api/transactions"
+      ? Response.json({
+          items: [
+            transaction,
+            {
+              ...transaction,
+              id: "usd-income",
+              currency: "USD",
+              transactionType: "income",
+              amount: "25.01",
+            },
+          ],
+          nextCursor: "page2",
+        })
+      : undefined,
+  );
+  render(<TransactionWorkspace />);
+  expect(screen.getByRole("status")).toHaveTextContent(/Loading/);
+  const table = await screen.findByRole("table", {
+    name: "Transaction history",
+  });
+  expect(
+    within(table).getByRole("columnheader", { name: "Amount" }),
+  ).toBeInTheDocument();
+  expect(
+    within(table).getByLabelText("Expense: THB 12345678901234567890.12"),
+  ).toBeInTheDocument();
+  expect(within(table).getByLabelText("Income: USD 25.01")).toBeInTheDocument();
+  const cards = screen.getByRole("list", { name: "Transaction cards" });
+  expect(within(cards).getAllByText(transaction.note!)).toHaveLength(2);
+  expect(within(cards).getByLabelText("Income: USD 25.01")).toHaveTextContent(
+    "+ USD 25.01",
+  );
+  expect(within(table).getAllByRole("button", { name: /Edit/ })).toHaveLength(
+    2,
+  );
+  expect(within(cards).getAllByRole("button", { name: /Edit/ })).toHaveLength(
+    2,
+  );
+  expect(screen.getByRole("button", { name: "Next page" })).toBeInTheDocument();
+});
+it("retries an unavailable list and presents a useful empty state", async () => {
+  let fail = true;
+  installTransactions(async (request) => {
+    if (new URL(request.url).pathname === "/api/transactions") {
+      if (fail) throw new Error("offline");
+      return Response.json({ items: [], nextCursor: null });
+    }
+  });
+  render(<TransactionWorkspace />);
+  await screen.findByRole("button", { name: "Retry transactions" });
+  fail = false;
+  await userEvent.click(
+    screen.getByRole("button", { name: "Retry transactions" }),
+  );
+  expect(await screen.findByText(/No transactions/)).toBeInTheDocument();
+});
+it("opens editor, traps focus, closes with Escape and returns focus to its trigger", async () => {
+  installTransactions();
+  render(<TransactionWorkspace />);
+  const trigger = await screen.findByRole("button", {
+    name: "Add transaction",
+  });
+  await userEvent.click(trigger);
+  const dialog = screen.getByRole("dialog", { name: "Add transaction" });
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+it("requires delete confirmation, uses current version and restores focus after cancellation", async () => {
+  let deleted = false;
+  installTransactions(async (request) => {
+    if (request.method === "DELETE") {
+      expect(new URL(request.url).searchParams.get("version")).toBe("1");
+      deleted = true;
+      return new Response(null, { status: 204 });
+    }
+  });
+  render(<TransactionWorkspace />);
+  const table = await screen.findByRole("table");
+  const trigger = within(table).getByRole("button", { name: /Delete/ });
+  await userEvent.click(trigger);
+  expect(deleted).toBe(false);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Keep transaction" }),
+  );
+  await waitFor(() => expect(trigger).toHaveFocus());
+  await userEvent.click(trigger);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Delete transaction" }),
+  );
+  await waitFor(() => expect(deleted).toBe(true));
+  expect(await screen.findByText("Transaction deleted.")).toBeInTheDocument();
+});
+it("keeps server filters and pagination in URL and restores them on browser navigation", async () => {
+  const queries: string[] = [];
+  installTransactions(async (request) => {
+    if (new URL(request.url).pathname === "/api/transactions") {
+      queries.push(new URL(request.url).search);
+      return Response.json({ items: [transaction], nextCursor: "cursor + /" });
+    }
+  });
+  window.history.replaceState(
+    null,
+    "",
+    "/?currency=THB&from=2026-10-01&unrelated=keep",
+  );
+  render(<TransactionWorkspace />);
+  await screen.findByRole("table");
+  expect(screen.getByRole("combobox", { name: "Filter currency" })).toHaveValue(
+    "THB",
+  );
+  await userEvent.selectOptions(
+    screen.getByRole("combobox", { name: "Filter type" }),
+    "income",
+  );
+  await waitFor(() =>
+    expect(
+      new URLSearchParams(window.location.search).get("transactionType"),
+    ).toBe("income"),
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Next page" }),
+  );
+  await waitFor(() =>
+    expect(new URLSearchParams(window.location.search).get("cursor")).toBe(
+      "cursor + /",
+    ),
+  );
+  expect(new URLSearchParams(window.location.search).get("unrelated")).toBe(
+    "keep",
+  );
+  act(() => {
+    window.history.replaceState(null, "", "/?accountId=usd");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole("combobox", { name: "Filter account" }),
+    ).toHaveValue("usd"),
+  );
+  await waitFor(() => expect(queries.at(-1)).toContain("accountId=usd"));
+  expect(queries.at(-1)).not.toContain("cursor");
+});
+it("ignores stale responses and aborts old requests after filter changes", async () => {
+  let release: ((response: Response) => void) | undefined;
+  let staleSignal: AbortSignal | undefined;
+  installTransactions(async (request) => {
+    if (new URL(request.url).pathname === "/api/transactions") {
+      if (!new URL(request.url).searchParams.has("transactionType")) {
+        staleSignal = request.signal;
+        return new Promise<Response>((resolve) => {
+          release = resolve;
+        });
+      }
+      return Response.json({
+        items: [{ ...transaction, note: "Newest result" }],
+        nextCursor: null,
+      });
+    }
+  });
+  render(<TransactionWorkspace />);
+  await userEvent.selectOptions(
+    await screen.findByRole("combobox", { name: "Filter type" }),
+    "income",
+  );
+  await screen.findAllByText("Newest result");
+  expect(staleSignal?.aborted).toBe(true);
+  await act(async () =>
+    release?.(
+      Response.json({
+        items: [{ ...transaction, note: "Stale result" }],
+        nextCursor: null,
+      }),
+    ),
+  );
+  expect(screen.queryByText("Stale result")).not.toBeInTheDocument();
+});
+it("refreshes selectable accounts/categories when the editor opens after reference data changes", async () => {
+  let changed = false;
+  installTransactions(async (request) => {
+    if (changed && new URL(request.url).pathname === "/api/categories")
+      return Response.json([
+        {
+          id: "fresh",
+          name: "Fresh category",
+          transactionType: "expense",
+          status: "active",
+          icon: null,
+          colorToken: null,
+          isSystemDefault: false,
+          version: 1,
+          createdAt: "2026-10-11T00:00:00Z",
+          updatedAt: "2026-10-11T00:00:00Z",
+        },
+      ]);
+  });
+  render(<TransactionWorkspace />);
+  await screen.findByRole("table");
+  changed = true;
+  await userEvent.click(
+    screen.getByRole("button", { name: "Add transaction" }),
+  );
+  expect(
+    await within(screen.getByRole("dialog")).findByRole("option", {
+      name: "Fresh category",
+    }),
+  ).toBeInTheDocument();
+});
+it("returns focus to an available workspace control after successful edit refresh removes the row", async () => {
+  let saved = false;
+  installTransactions(async (request) => {
+    if (request.method === "PATCH") {
+      saved = true;
+      return Response.json(transaction);
+    }
+    if (saved && new URL(request.url).pathname === "/api/transactions")
+      return Response.json({ items: [], nextCursor: null });
+  });
+  render(<TransactionWorkspace />);
+  const table = await screen.findByRole("table");
+  await userEvent.click(within(table).getByRole("button", { name: /Edit/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Transaction saved.");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Add transaction" }),
+    ).toHaveFocus(),
+  );
+});
+it("retains delete details after conflict and reloads current version before explicit retry", async () => {
+  let fail = true;
+  let sentVersion: string | null = null;
+  installTransactions(async (request) => {
+    if (request.method === "DELETE") {
+      sentVersion = new URL(request.url).searchParams.get("version");
+      return fail
+        ? Response.json({}, { status: 409 })
+        : new Response(null, { status: 204 });
+    }
+    if (new URL(request.url).pathname.endsWith(transaction.id))
+      return Response.json({
+        ...transaction,
+        version: 3,
+        note: "Changed elsewhere",
+      });
+  });
+  render(<TransactionWorkspace />);
+  const table = await screen.findByRole("table");
+  await userEvent.click(within(table).getByRole("button", { name: /Delete/ }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "Delete transaction" }),
+  );
+  expect(
+    await screen.findByRole("button", { name: "Reload before deleting" }),
+  ).toBeInTheDocument();
+  expect(
+    within(screen.getByRole("dialog")).getByText(transaction.note!),
+  ).toBeInTheDocument();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Reload before deleting" }),
+  );
+  await screen.findByText("Changed elsewhere");
+  fail = false;
+  await userEvent.click(
+    screen.getByRole("button", { name: "Delete transaction" }),
+  );
+  await screen.findByText("Transaction deleted.");
+  expect(sentVersion).toBe("3");
+});

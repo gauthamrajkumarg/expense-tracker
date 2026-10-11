@@ -15,7 +15,8 @@ export function focusFeedback(form: HTMLFormElement, errors: FieldErrors) {
   const control = Array.from(form.elements).find(
     (element) =>
       (element instanceof HTMLInputElement ||
-        element instanceof HTMLSelectElement) &&
+        element instanceof HTMLSelectElement ||
+        element instanceof HTMLTextAreaElement) &&
       errors[element.name],
   );
   if (control instanceof HTMLElement) control.focus();
