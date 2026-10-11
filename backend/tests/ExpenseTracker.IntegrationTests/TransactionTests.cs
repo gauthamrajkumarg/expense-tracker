@@ -11,6 +11,71 @@ namespace ExpenseTracker.IntegrationTests;
 
 public sealed class TransactionTests
 {
+    [Theory]
+    [InlineData("from", "2026-02-30")]
+    [InlineData("to", "private-date")]
+    public async Task Malformed_filter_dates_have_safe_field_errors(string field, string value)
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory);
+        using var response = await client.GetAsync($"/api/transactions?{field}={value}");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True((await Json(response)).GetProperty("errors").TryGetProperty(field, out _));
+        Assert.DoesNotContain(value, await response.Content.ReadAsStringAsync());
+    }
+    [Fact]
+    public async Task Merchant_and_note_are_independent_and_query_is_literal_owned_and_paginated()
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory); using var other = Client(factory, "other");
+        var (account, category) = await References(client);
+        foreach (var date in new[] { "2026-10-06", "2026-10-05" })
+        {
+            using var created = await client.PostAsJsonAsync("/api/transactions", new { accountId = account, categoryId = category, transactionType = "expense", amount = "3", occurredOn = date, merchant = "  Café   North  ", note = "Receipt [42]" });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var item = await Json(created); Assert.Equal("Café   North", item.GetProperty("merchant").GetString()); Assert.Equal("Receipt [42]", item.GetProperty("note").GetString());
+            using var get = await client.GetAsync($"/api/transactions/{item.GetProperty("id").GetString()}"); Assert.Equal("Café   North", (await Json(get)).GetProperty("merchant").GetString());
+        }
+        await Create(client, account, category);
+        using var first = await client.GetAsync("/api/transactions?query=caf%C3%A9%20north&limit=1"); var page = await Json(first);
+        Assert.Single(page.GetProperty("items").EnumerateArray()); Assert.Equal("2026-10-06", page.GetProperty("items")[0].GetProperty("occurredOn").GetString());
+        using var next = await client.GetAsync($"/api/transactions?query=caf%C3%A9%20north&limit=1&cursor={page.GetProperty("nextCursor").GetString()}");
+        Assert.Equal("2026-10-05", (await Json(next)).GetProperty("items")[0].GetProperty("occurredOn").GetString());
+        using var note = await client.GetAsync("/api/transactions?query=%5B42%5D"); Assert.Equal(2, (await Json(note)).GetProperty("items").GetArrayLength());
+        using var literal = await client.GetAsync("/api/transactions?query=.*"); Assert.Empty((await Json(literal)).GetProperty("items").EnumerateArray());
+        using var isolated = await other.GetAsync("/api/transactions?query=caf%C3%A9"); Assert.Empty((await Json(isolated)).GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Query_is_bounded_with_field_validation_instead_of_ignored()
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory);
+        foreach (var query in new[] { new string('x', 101), "bad\nquery" })
+        {
+            using var result = await client.GetAsync($"/api/transactions?query={Uri.EscapeDataString(query)}");
+            Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode); Assert.True((await Json(result)).GetProperty("errors").TryGetProperty("query", out _));
+        }
+    }
+
+    [Fact]
+    public async Task Summary_covers_all_live_owner_data_and_keeps_each_account_separate()
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory); using var other = Client(factory, "other");
+        var (account, category) = await References(client);
+        for (var i = 0; i < 102; i++)
+        {
+            using var created = await client.PostAsJsonAsync("/api/transactions", Body(account, category, amount: "0.5")); Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+        using var income = await client.PostAsJsonAsync("/api/transactions", Body(account, Guid.Parse("00000000-0000-0000-0000-000000000001"), amount: "100", type: "income")); Assert.Equal(HttpStatusCode.Created, income.StatusCode);
+        var deleted = await Create(client, account, category); using var remove = await client.DeleteAsync($"/api/transactions/{deleted.GetProperty("id").GetString()}?version=1"); Assert.Equal(HttpStatusCode.NoContent, remove.StatusCode);
+        using var dollarAccount = await client.PostAsJsonAsync("/api/accounts", new { name = "Dollar bank", type = "bank", currency = "USD", openingBalance = "10.25" }); Assert.Equal(HttpStatusCode.Created, dollarAccount.StatusCode);
+        using var result = await client.GetAsync("/api/transactions/summary"); Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        var summaries = (await Json(result)).GetProperty("accounts").EnumerateArray().ToArray(); Assert.Equal(2, summaries.Length);
+        var baht = summaries.Single(x => x.GetProperty("accountId").GetGuid() == account);
+        Assert.Equal("THB", baht.GetProperty("currency").GetString()); Assert.Equal("100", baht.GetProperty("income").GetString()); Assert.Equal("51", baht.GetProperty("expense").GetString()); Assert.Equal("49", baht.GetProperty("available").GetString());
+        Assert.Equal("10.25", summaries.Single(x => x.GetProperty("currency").GetString() == "USD").GetProperty("available").GetString());
+        using var isolated = await other.GetAsync("/api/transactions/summary"); Assert.Empty((await Json(isolated)).GetProperty("accounts").EnumerateArray());
+        using var anonymous = factory.CreateClient(); using var denied = await anonymous.GetAsync("/api/transactions/summary"); Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+    }
+
     [Fact]
     public async Task Lifecycle_preserves_decimal_calendar_date_and_hides_deleted_history()
     {

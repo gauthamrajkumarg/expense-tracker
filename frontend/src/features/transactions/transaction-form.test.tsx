@@ -9,6 +9,90 @@ import {
 } from "./test-fixtures";
 import { TransactionForm } from "./transaction-form";
 afterEach(() => vi.unstubAllGlobals());
+it("merges only dirty fields onto concurrent server changes and shows the latest record", async () => {
+  let fail = true;
+  let sent: unknown;
+  const latest = {
+    ...transaction,
+    accountId: "usd",
+    categoryId: "salary",
+    transactionType: "income",
+    amount: "88.25",
+    currency: "USD",
+    occurredOn: "2026-10-10",
+    version: 3,
+  };
+  installTransactions(async (request) => {
+    if (request.method === "PATCH") {
+      sent = await request.json();
+      return fail ? Response.json({}, { status: 409 }) : Response.json(latest);
+    }
+    if (new URL(request.url).pathname.endsWith(transaction.id))
+      return Response.json(latest);
+  });
+  render(
+    <TransactionForm
+      mode="edit"
+      initialDraft={transaction}
+      onSaved={() => undefined}
+    />,
+  );
+  const note = await screen.findByRole("textbox", { name: "Note (optional)" });
+  await userEvent.clear(note);
+  await userEvent.type(note, "My draft note");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Reload latest version" }),
+  );
+  expect(
+    await screen.findByRole("region", { name: "Latest server values" }),
+  ).toHaveTextContent("88.25");
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("88.25");
+  expect(note).toHaveValue("My draft note");
+  fail = false;
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(sent).toMatchObject({
+      accountId: "usd",
+      categoryId: "salary",
+      transactionType: "income",
+      amount: "88.25",
+      currency: "USD",
+      occurredOn: "2026-10-10",
+      version: 3,
+      note: "My draft note",
+    }),
+  );
+});
+it("sends merchant and note independently", async () => {
+  let sent: unknown;
+  installTransactions(async (request) => {
+    if (request.method === "POST") {
+      sent = await request.json();
+      return Response.json(transaction, { status: 201 });
+    }
+  });
+  render(
+    <TransactionForm
+      mode="create"
+      initialDraft={transaction}
+      onSaved={() => undefined}
+    />,
+  );
+  await userEvent.type(
+    await screen.findByRole("textbox", { name: "Merchant (optional)" }),
+    "Cafe North",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save transaction" }),
+  );
+  await waitFor(() =>
+    expect(sent).toMatchObject({
+      merchant: "Cafe North",
+      note: transaction.note,
+    }),
+  );
+});
 it("derives currency from account and exposes only categories compatible with type", async () => {
   let body: unknown;
   installTransactions(async (request) => {

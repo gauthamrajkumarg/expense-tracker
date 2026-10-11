@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { afterEach, expect, it, vi } from "vitest";
@@ -6,6 +6,85 @@ import { account, installLedgerApi, profile } from "@/test/ledger-api";
 import { OnboardingFlow } from "./onboarding-flow";
 
 afterEach(() => vi.unstubAllGlobals());
+it("maintains profile and account after onboarding with versioned writes and immutable account money", async () => {
+  const writes: unknown[] = [];
+  let current = { ...profile, displayName: "Sam", homeCurrency: "THB" };
+  let accounts = [{ ...account }];
+  installLedgerApi(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/profile") {
+      if (request.method === "PUT") {
+        const body = await request.json();
+        writes.push(body);
+        current = { ...current, ...body, version: 2 };
+      }
+      return Response.json(current);
+    }
+    if (path === "/api/accounts") return Response.json(accounts);
+    if (path === `/api/accounts/${account.id}`) {
+      if (request.method === "PATCH") {
+        const body = await request.json();
+        writes.push(body);
+        accounts = [{ ...accounts[0], ...body, version: 2 }];
+      }
+      if (request.method === "DELETE") {
+        writes.push(new URL(request.url).search);
+        accounts = [{ ...accounts[0], status: "archived", version: 3 }];
+      }
+      return Response.json(accounts[0]);
+    }
+    if (path === "/api/transactions")
+      return Response.json({ items: [], nextCursor: null });
+    if (path === "/api/transactions/summary")
+      return Response.json({ accounts: [] });
+  });
+  render(<OnboardingFlow />);
+  await userEvent.click(await screen.findByText("Edit profile"));
+  await userEvent.clear(screen.getByRole("textbox", { name: "Display name" }));
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "Display name" }),
+    "Sam Updated",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  await screen.findByRole("heading", { name: "Your ledger, Sam Updated" });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Manage Everyday" }),
+  );
+  const maintenance = within(
+    screen.getByRole("form", { name: "Account maintenance" }),
+  );
+  expect(
+    maintenance.queryByRole("textbox", { name: "Opening balance" }),
+  ).not.toBeInTheDocument();
+  expect(
+    maintenance.queryByRole("textbox", { name: "Account currency" }),
+  ).not.toBeInTheDocument();
+  await userEvent.clear(
+    maintenance.getByRole("textbox", { name: "Account name" }),
+  );
+  await userEvent.type(
+    maintenance.getByRole("textbox", { name: "Account name" }),
+    "Renamed",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save account name" }),
+  );
+  await screen.findByRole("heading", { name: "Renamed" });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Archive account" }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Confirm archive" }),
+  );
+  await screen.findByText(
+    "Account archived. Historical transactions keep their account label.",
+  );
+  expect(writes).toEqual([
+    { displayName: "Sam Updated", homeCurrency: "THB", version: 1 },
+    { name: "Renamed", version: 1 },
+    "?version=2",
+  ]);
+});
 it("keeps profile homeCurrency errors on the profile field", async () => {
   installLedgerApi(async (request) =>
     request.method === "PUT"

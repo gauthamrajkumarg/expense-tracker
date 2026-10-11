@@ -1,16 +1,32 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Application.Ledger;
 using ExpenseTracker.Application.Transactions;
 using ExpenseTracker.Domain.Common;
 using ExpenseTracker.Domain.Transactions;
 using MongoDB.Driver;
+using MongoDB.Bson;
 
 namespace ExpenseTracker.Infrastructure.Persistence.Ledger;
 
 public sealed class MongoTransactionRepository(IMongoDatabase database, LedgerIndexes indexes, MongoLedgerSession session) : ITransactionRepository
 {
     private readonly IMongoCollection<TransactionDocument> transactions = database.GetCollection<TransactionDocument>("transactions");
+
+    public async Task<IReadOnlyList<AccountTransactionTotals>> TotalsAsync(UserIdentity owner, CancellationToken cancellationToken)
+    {
+        await indexes.EnsureAsync(cancellationToken);
+        var totals = await transactions.Aggregate(session.Require(), new AggregateOptions { Collation = Collation.Simple })
+            .Match(LiveFilter(owner)).Group(t => new { t.AccountId, t.Currency }, rows => new
+            {
+                rows.Key.AccountId,
+                rows.Key.Currency,
+                Income = rows.Sum(t => t.TransactionType == "income" ? t.Amount : 0m),
+                Expense = rows.Sum(t => t.TransactionType == "expense" ? t.Amount : 0m)
+            }).ToListAsync(cancellationToken);
+        return totals.Select(t => new AccountTransactionTotals(Guid.Parse(t.AccountId), t.Currency, t.Income, t.Expense)).ToArray();
+    }
 
     public async Task<FinancialTransaction?> FindAsync(UserIdentity owner, Guid id, CancellationToken cancellationToken)
     {
@@ -94,6 +110,16 @@ public sealed class MongoTransactionRepository(IMongoDatabase database, LedgerIn
         if (filter.Currency is { } currency) result &= f.Eq(t => t.Currency, currency);
         if (filter.From is { } from) result &= f.Gte(t => t.OccurredOn, from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         if (filter.To is { } to) result &= f.Lte(t => t.OccurredOn, to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        if (filter.NormalizedMerchant is { } merchant) result &= f.Eq(t => t.NormalizedMerchant, merchant);
+        if (TransactionText.Normalize(filter.Query) is { } query)
+        {
+            var literal = new BsonRegularExpression(Regex.Escape(query));
+            // Older records have no normalized note. Keep their notes searchable without
+            // interpreting user input as regex or converting notes into merchant history.
+            var legacy = new BsonRegularExpression(string.Join(@"\s+", query.Split(' ').Select(Regex.Escape)), "i");
+            result &= f.Regex(t => t.NormalizedMerchant, literal) | f.Regex(t => t.NormalizedNote, literal)
+                | (f.Eq(t => t.NormalizedNote, null) & f.Regex(t => t.Note, legacy));
+        }
         if (cursor is not null)
         {
             var date = cursor.OccurredOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

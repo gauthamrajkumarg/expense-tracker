@@ -20,6 +20,38 @@ namespace ExpenseTracker.IntegrationTests;
 public sealed class TransactionInterpretTests
 {
     private const string Route = "/api/transactions/interpret";
+    [Theory]
+    [InlineData("spent 1,234.50 THB at Coffee on yesterday", "en-US", "1234.5", "2026-10-10", "rule")]
+    [InlineData("spent 1.234,50 THB on 10.10.2026", "de-DE", "1234.5", "2026-10-10", "explicit")]
+    [InlineData("spent 12 THB on 10/11/2026", "en-US", "12", "2026-10-11", "explicit")]
+    [InlineData("spent 12 THB on 11/10/2026", "en-GB", "12", "2026-10-11", "explicit")]
+    [InlineData("spent 12 THB on today", null, "12", "2026-10-11", "rule")]
+    public async Task Context_and_documented_locale_grammar_are_exact(string text, string? locale, string amount, string date, string source)
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory.CreateClient());
+        using var account = await client.PostAsJsonAsync("/api/accounts", new { name = "Wallet", type = "cash", currency = "THB", openingBalance = "0" });
+        using var json = JsonDocument.Parse(await account.Content.ReadAsStringAsync()); var id = json.RootElement.GetProperty("id").GetString();
+        using var result = await client.PostAsJsonAsync(Route, new { text, locale, localDate = "2026-10-11", preferredAccountId = id });
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode); var draft = await result.Content.ReadFromJsonAsync<TransactionDraft>();
+        Assert.False(draft!.Unsupported); Assert.True(draft.RequiresReview); Assert.Equal(amount, draft.Amount.Value); Assert.Equal(date, draft.OccurredOn.Value); Assert.Equal(source, draft.OccurredOn.Source);
+        Assert.Equal(id, draft.AccountId.Value); Assert.Equal("default", draft.AccountId.Source); Assert.NotNull(draft.AccountId.Warning);
+        if (text.Contains("Coffee", StringComparison.Ordinal)) { Assert.Equal("00000000-0000-0000-0000-000000000002", draft.CategoryId.Value); Assert.Equal("rule", draft.CategoryId.Source); Assert.NotNull(draft.CategoryId.Warning); }
+    }
+
+    [Theory]
+    [InlineData("on 2026-10-06", "occurredOn", "2026-10-06")]
+    [InlineData("at Cafe", "merchant", "Cafe")]
+    [InlineData("account: Wallet", "accountId", null)]
+    public async Task Standalone_partial_clauses_are_supported(string text, string field, string? expected)
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory.CreateClient());
+        using var account = await client.PostAsJsonAsync("/api/accounts", new { name = "Wallet", type = "cash", currency = "THB", openingBalance = "0" });
+        using var a = JsonDocument.Parse(await account.Content.ReadAsStringAsync());
+        using var result = await client.PostAsJsonAsync(Route, new { text });
+        using var json = JsonDocument.Parse(await result.Content.ReadAsStringAsync()); var draft = json.RootElement;
+        Assert.False(draft.GetProperty("unsupported").GetBoolean()); Assert.Equal(expected ?? a.RootElement.GetProperty("id").GetString(), draft.GetProperty(field).GetProperty("value").GetString());
+        Assert.Equal(JsonValueKind.Null, draft.GetProperty("amount").GetProperty("value").ValueKind);
+    }
     [Fact]
     public async Task Interpretation_requires_authentication_and_never_creates_transactions()
     {
@@ -123,7 +155,7 @@ public sealed class TransactionInterpretTests
         using var category = await client.PostAsJsonAsync("/api/categories", new { name = "Dining", transactionType = "expense" });
         using var a = JsonDocument.Parse(await account.Content.ReadAsStringAsync()); using var c = JsonDocument.Parse(await category.Content.ReadAsStringAsync());
         var aid = a.RootElement.GetProperty("id").GetGuid(); var cid = c.RootElement.GetProperty("id").GetGuid();
-        using var create = await client.PostAsJsonAsync("/api/transactions", new { accountId = aid, categoryId = cid, transactionType = "expense", amount = "1", occurredOn = "2026-10-06", note = "Cafe" });
+        using var create = await client.PostAsJsonAsync("/api/transactions", new { accountId = aid, categoryId = cid, transactionType = "expense", amount = "1", occurredOn = "2026-10-06", merchant = "  CAFE  ", note = "Receipt" });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         using var result = await client.PostAsJsonAsync(Route, new { text = "spent 12 THB at Cafe on 2026-10-06" });
         var draft = await result.Content.ReadFromJsonAsync<TransactionDraft>(); Assert.Equal(cid.ToString("D"), draft!.CategoryId.Value);

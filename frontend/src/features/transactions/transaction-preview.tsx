@@ -18,7 +18,7 @@ export function TransactionPreview({
     ["Date", draft.occurredOn],
     ["Account", draft.accountId],
     ["Category", draft.categoryId],
-    ["Merchant (editable in Note)", draft.merchant],
+    ["Merchant", draft.merchant],
   ] as const;
   return (
     <div className="min-w-0 space-y-5">
@@ -59,7 +59,7 @@ export function TransactionPreview({
           occurredOn: draft.occurredOn.value ?? "",
           accountId: draft.accountId.value ?? "",
           categoryId: draft.categoryId.value ?? "",
-          note: draft.merchant.value ?? "",
+          merchant: draft.merchant.value ?? "",
         }}
       />
     </div>

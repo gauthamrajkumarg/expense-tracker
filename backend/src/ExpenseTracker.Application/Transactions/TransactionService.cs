@@ -11,9 +11,9 @@ using ExpenseTracker.Domain.Transactions;
 namespace ExpenseTracker.Application.Transactions;
 
 public sealed record CreateTransactionCommand(Guid AccountId, Guid CategoryId, string TransactionType, string Amount,
-    DateOnly OccurredOn, string? Note = null, string? Currency = null);
+    DateOnly OccurredOn, string? Note = null, string? Currency = null, string? Merchant = null);
 public sealed record UpdateTransactionCommand(Guid AccountId, Guid CategoryId, string TransactionType, string Amount,
-    DateOnly OccurredOn, long Version, string? Note = null, string? Currency = null);
+    DateOnly OccurredOn, long Version, string? Note = null, string? Currency = null, string? Merchant = null);
 
 public sealed class TransactionService(ITransactionRepository repository, IFinancialAccountRepository accounts,
     ICategoryRepository categories, ILedgerWriteCoordinator writes, TimeProvider timeProvider)
@@ -26,7 +26,7 @@ public sealed class TransactionService(ITransactionRepository repository, IFinan
         {
             var (account, category) = await References(owner, command.AccountId, command.CategoryId, command.Currency, ct);
             var transaction = FinancialTransaction.Create(OwnerKey.Create(owner.Issuer, owner.Subject), account, category,
-                command.TransactionType, MoneyAmount.Create(DecimalAmount.Parse(command.Amount, "amount")), command.OccurredOn, command.Note, timeProvider.GetUtcNow());
+                command.TransactionType, MoneyAmount.Create(DecimalAmount.Parse(command.Amount, "amount")), command.OccurredOn, command.Note, timeProvider.GetUtcNow(), command.Merchant);
             await repository.CreateAsync(owner, transaction, ct);
             return transaction;
         }, cancellationToken);
@@ -38,7 +38,7 @@ public sealed class TransactionService(ITransactionRepository repository, IFinan
             ResourceName.RequireVersion(command.Version, current.Version);
             var (account, category) = await References(owner, command.AccountId, command.CategoryId, command.Currency, ct);
             var updated = current.Update(account, category, command.TransactionType, MoneyAmount.Create(DecimalAmount.Parse(command.Amount, "amount")),
-                command.OccurredOn, command.Note, command.Version, timeProvider.GetUtcNow());
+                command.OccurredOn, command.Note, command.Version, timeProvider.GetUtcNow(), command.Merchant);
             if (!await repository.TryUpdateAsync(owner, updated, command.Version, ct)) throw Changed();
             return updated;
         }, cancellationToken);

@@ -114,7 +114,10 @@ it("focuses Quick Entry with Alt+Q, prefills editable review, and creates exactl
   const preview = await screen.findByRole("dialog", {
     name: "Review Quick Entry",
   });
-  expect(interpretedBody).toEqual({ text: "spent 12,50 at Cafe" });
+  expect(interpretedBody).toEqual({
+    text: "spent 12,50 at Cafe",
+    localDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+  });
   expect(creates).toBe(0);
   expect(
     within(preview).getByText(/Currency: default · low confidence/),
@@ -139,7 +142,8 @@ it("focuses Quick Entry with Alt+Q, prefills editable review, and creates exactl
   await waitFor(() => expect(creates).toBe(1));
   expect(savedBody).toMatchObject({
     amount: "13.75",
-    note: "Cafe",
+    merchant: "Cafe",
+    note: "",
     accountId: account.id,
     categoryId: category.id,
     currency: "THB",

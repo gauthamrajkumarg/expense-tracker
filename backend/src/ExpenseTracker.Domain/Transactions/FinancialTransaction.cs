@@ -9,7 +9,7 @@ public sealed record FinancialTransaction
 {
     private FinancialTransaction(Guid id, OwnerKey ownerKey, Guid accountId, Guid categoryId, string transactionType,
         MoneyAmount amount, CurrencyCode currency, DateOnly occurredOn, string? note, bool isDeleted,
-        DateTimeOffset createdAt, DateTimeOffset updatedAt, long version)
+        DateTimeOffset createdAt, DateTimeOffset updatedAt, long version, string? merchant = null)
     {
         if (id == Guid.Empty || accountId == Guid.Empty || categoryId == Guid.Empty || version < 1)
             throw new DomainValidationException("transaction", "The transaction is invalid.");
@@ -20,9 +20,12 @@ public sealed record FinancialTransaction
         if (amount.Value <= 0) throw new DomainValidationException("amount", "Amount must be positive.");
         if (occurredOn == default) throw new DomainValidationException("occurredOn", "A calendar date is required.");
         if (note?.Length > 1000) throw new DomainValidationException("note", "Note must contain at most 1000 characters.");
+        if (merchant?.Length > 200 || merchant?.Any(char.IsControl) == true)
+            throw new DomainValidationException("merchant", "Merchant must contain at most 200 characters without control characters.");
         Id = id; OwnerKey = ownerKey; AccountId = accountId; CategoryId = categoryId; TransactionType = transactionType;
         Amount = amount; Currency = currency; OccurredOn = occurredOn; Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         IsDeleted = isDeleted; CreatedAt = createdAt; UpdatedAt = updatedAt; Version = version;
+        Merchant = string.IsNullOrWhiteSpace(merchant) ? null : merchant.Trim();
     }
 
     public Guid Id { get; }
@@ -34,30 +37,32 @@ public sealed record FinancialTransaction
     public CurrencyCode Currency { get; }
     public DateOnly OccurredOn { get; }
     public string? Note { get; }
+    public string? Merchant { get; }
+    public string? NormalizedMerchant => TransactionText.Normalize(Merchant);
     public bool IsDeleted { get; }
     public DateTimeOffset CreatedAt { get; }
     public DateTimeOffset UpdatedAt { get; }
     public long Version { get; }
 
     public static FinancialTransaction Create(OwnerKey owner, FinancialAccount account, Category category,
-        string transactionType, MoneyAmount amount, DateOnly occurredOn, string? note, DateTimeOffset now)
+        string transactionType, MoneyAmount amount, DateOnly occurredOn, string? note, DateTimeOffset now, string? merchant = null)
     {
         ValidateReferences(owner, account, category, transactionType);
-        return new(Guid.NewGuid(), owner, account.Id, category.Id, transactionType, amount, account.Currency, occurredOn, note, false, now, now, 1);
+        return new(Guid.NewGuid(), owner, account.Id, category.Id, transactionType, amount, account.Currency, occurredOn, note, false, now, now, 1, merchant);
     }
 
     public FinancialTransaction Update(FinancialAccount account, Category category, string transactionType,
-        MoneyAmount amount, DateOnly occurredOn, string? note, long expectedVersion, DateTimeOffset now)
+        MoneyAmount amount, DateOnly occurredOn, string? note, long expectedVersion, DateTimeOffset now, string? merchant = null)
     {
         RequireMutable(expectedVersion);
         ValidateReferences(OwnerKey, account, category, transactionType);
-        return new(Id, OwnerKey, account.Id, category.Id, transactionType, amount, account.Currency, occurredOn, note, false, CreatedAt, now, checked(Version + 1));
+        return new(Id, OwnerKey, account.Id, category.Id, transactionType, amount, account.Currency, occurredOn, note, false, CreatedAt, now, checked(Version + 1), merchant);
     }
 
     public FinancialTransaction Delete(long expectedVersion, DateTimeOffset now)
     {
         RequireMutable(expectedVersion);
-        return new(Id, OwnerKey, AccountId, CategoryId, TransactionType, Amount, Currency, OccurredOn, Note, true, CreatedAt, now, checked(Version + 1));
+        return new(Id, OwnerKey, AccountId, CategoryId, TransactionType, Amount, Currency, OccurredOn, Note, true, CreatedAt, now, checked(Version + 1), Merchant);
     }
 
     public static void ValidateType(string transactionType)
@@ -83,6 +88,6 @@ public sealed record FinancialTransaction
 
     public static FinancialTransaction Rehydrate(Guid id, OwnerKey owner, Guid accountId, Guid categoryId, string type,
         MoneyAmount amount, CurrencyCode currency, DateOnly occurredOn, string? note, bool isDeleted,
-        DateTimeOffset createdAt, DateTimeOffset updatedAt, long version) =>
-        new(id, owner, accountId, categoryId, type, amount, currency, occurredOn, note, isDeleted, createdAt, updatedAt, version);
+        DateTimeOffset createdAt, DateTimeOffset updatedAt, long version, string? merchant = null) =>
+        new(id, owner, accountId, categoryId, type, amount, currency, occurredOn, note, isDeleted, createdAt, updatedAt, version, merchant);
 }

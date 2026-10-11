@@ -5,7 +5,7 @@ using ExpenseTracker.Domain.Transactions;
 namespace ExpenseTracker.Application.Transactions;
 
 public sealed record TransactionFilter(Guid? AccountId = null, Guid? CategoryId = null, string? TransactionType = null,
-    string? Currency = null, DateOnly? From = null, DateOnly? To = null);
+    string? Currency = null, DateOnly? From = null, DateOnly? To = null, string? Query = null, string? NormalizedMerchant = null);
 public sealed record TransactionPage(IReadOnlyList<FinancialTransaction> Items, string? NextCursor);
 
 public sealed class TransactionQueries(ITransactionRepository repository)
@@ -17,6 +17,9 @@ public sealed class TransactionQueries(ITransactionRepository repository)
         if (filter.TransactionType is not null) FinancialTransaction.ValidateType(filter.TransactionType);
         if (filter.From > filter.To) throw new DomainValidationException("from", "The date range is invalid.");
         if (filter.Currency is not null) filter = filter with { Currency = TransactionCurrency.Parse(filter.Currency).Value };
+        if (filter.Query?.Length > 100 || filter.Query?.Any(char.IsControl) == true)
+            throw new DomainValidationException("query", "Search must contain at most 100 characters without control characters.");
+        filter = filter with { Query = TransactionText.Normalize(filter.Query) };
         var items = await repository.ListAsync(owner, filter, cursor, limit + 1, cancellationToken);
         var page = items.Take(limit).ToArray();
         return new(page, items.Count > limit ? new TransactionCursor(page[^1].OccurredOn, page[^1].Id).Encode() : null);

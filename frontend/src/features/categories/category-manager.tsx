@@ -16,8 +16,10 @@ import {
 
 export function CategoryManager({
   initialCategories,
+  onChanged,
 }: {
   initialCategories: Category[];
+  onChanged?: () => void;
 }) {
   const [categories, setCategories] = useState(initialCategories);
   const [editing, setEditing] = useState<Category | null>(null);
@@ -51,6 +53,7 @@ export function CategoryManager({
       setName("");
       setType("expense");
       setNotice(message);
+      onChanged?.();
     } catch (error) {
       setError(error as LedgerError);
     } finally {

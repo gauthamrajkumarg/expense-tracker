@@ -44,7 +44,11 @@ export function TransactionForm({
     amount: initialDraft?.amount ?? "",
     occurredOn: initialDraft?.occurredOn ?? calendarToday(),
     note: initialDraft?.note ?? "",
+    merchant: initialDraft?.merchant ?? "",
   }));
+  const baseline = useRef(value);
+  const [latestRecord, setLatestRecord] = useState<Transaction | null>(null);
+  const [conflicts, setConflicts] = useState<string[]>([]);
   const [version, setVersion] = useState(initialDraft?.version);
   const [captureCurrency, setCaptureCurrency] = useState(
     initialDraft?.currency,
@@ -107,7 +111,9 @@ export function TransactionForm({
       });
   }, [error]);
   const accounts = (suppliedAccounts ?? references?.accounts ?? []).filter(
-    (account) => account.status === "active" || account.id === value.accountId,
+    (account) =>
+      account.status === "active" ||
+      (mode === "edit" && account.id === value.accountId),
   );
   const categories = (
     suppliedCategories ??
@@ -116,7 +122,8 @@ export function TransactionForm({
   ).filter(
     (category) =>
       category.transactionType === value.transactionType &&
-      (category.status === "active" || category.id === value.categoryId),
+      (category.status === "active" ||
+        (mode === "edit" && category.id === value.categoryId)),
   );
   const selected = accounts.find((account) => account.id === value.accountId);
   function setBusy(busy: boolean) {
@@ -164,9 +171,33 @@ export function TransactionForm({
     try {
       const latest = await transactionApi.get(initialDraft.id);
       if (mounted.current) {
+        const fields = [
+          "accountId",
+          "categoryId",
+          "transactionType",
+          "amount",
+          "occurredOn",
+          "merchant",
+          "note",
+        ] as const;
+        const merged = { ...value };
+        const changed: string[] = [];
+        for (const field of fields) {
+          const original = baseline.current[field] ?? "";
+          const server = latest[field] ?? "";
+          if ((value[field] ?? "") === original) merged[field] = server;
+          else if (server !== original && server !== value[field])
+            changed.push(field);
+        }
+        setValue(merged);
+        baseline.current = Object.fromEntries(
+          fields.map((field) => [field, latest[field] ?? ""]),
+        ) as NewTransaction;
+        setLatestRecord(latest);
+        setConflicts(changed);
         setVersion(latest.version);
         setNotice(
-          "Latest version loaded. Your edits are preserved. Review them before retrying the save.",
+          "Latest version loaded. Fields you did not edit now use the server values. Your edits are preserved; review the latest values before saving again.",
         );
         setError(null);
       }
@@ -231,6 +262,39 @@ export function TransactionForm({
             </a>
           )}
         </FormSummary>
+      )}
+      {latestRecord && (
+        <section
+          aria-label="Latest server values"
+          className="bg-muted space-y-2 rounded-xl p-4 break-words"
+        >
+          <h3 className="font-bold">Latest server values</h3>
+          <p>
+            {latestRecord.transactionType} · {latestRecord.currency}{" "}
+            {latestRecord.amount} · {latestRecord.occurredOn}
+          </p>
+          <p>
+            Account:{" "}
+            {(suppliedAccounts ?? references?.accounts)?.find(
+              (a) => a.id === latestRecord.accountId,
+            )?.name ?? latestRecord.accountId}
+          </p>
+          <p>
+            Category:{" "}
+            {(suppliedCategories ?? references?.categories)?.find(
+              (c) => c.id === latestRecord.categoryId,
+            )?.name ?? latestRecord.categoryId}
+          </p>
+          <p>Merchant: {latestRecord.merchant || "None"}</p>
+          <p>Note: {latestRecord.note || "None"}</p>
+          {conflicts.length > 0 && (
+            <p role="status">
+              Both versions changed: {conflicts.join(", ")}. Your values remain
+              in the form. Compare them with the server values above before
+              saving.
+            </p>
+          )}
+        </section>
       )}
       <fieldset disabled={pending} className="grid min-w-0 gap-5">
         <legend className="sr-only">Transaction details</legend>
@@ -343,6 +407,20 @@ export function TransactionForm({
             value={value.occurredOn}
             onChange={(event) =>
               setValue({ ...value, occurredOn: event.target.value })
+            }
+          />
+        </Field>
+        <Field
+          id={`${id}-merchant`}
+          label="Merchant (optional)"
+          error={error?.fields.merchant?.join(" ")}
+        >
+          <Input
+            name="merchant"
+            maxLength={200}
+            value={value.merchant ?? ""}
+            onChange={(event) =>
+              setValue({ ...value, merchant: event.target.value })
             }
           />
         </Field>

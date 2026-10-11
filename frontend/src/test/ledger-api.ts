@@ -76,6 +76,8 @@ export function installLedgerApi(
           return Response.json([]);
         case "/api/categories":
           return Response.json([category]);
+        case "/api/transactions/summary":
+          return Response.json({ accounts: [] });
         default:
           throw new Error("Unexpected test endpoint");
       }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Application.Transactions;
+using ExpenseTracker.Domain.Common;
 
 namespace ExpenseTracker.Api.Endpoints;
 
@@ -63,6 +64,7 @@ public static class TransactionInterpretEndpoints
             return Results.Ok(draft);
         }
         catch (JsonException) { return InvalidText(); }
+        catch (DomainValidationException error) { return Results.ValidationProblem(new Dictionary<string, string[]> { [error.Field] = [error.Message] }); }
         catch (BadHttpRequestException) { return InvalidText(); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

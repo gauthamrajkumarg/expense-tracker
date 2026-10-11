@@ -64,6 +64,7 @@ public static class DependencyInjection
         services.AddScoped<CategoryService>();
         services.AddScoped<TransactionService>();
         services.AddScoped<TransactionQueries>();
+        services.AddScoped<LedgerSummaryQueries>();
 
         services.AddOptions<KeycloakAdminOptions>()
             .Bind(configuration.GetSection("KeycloakAdmin"))

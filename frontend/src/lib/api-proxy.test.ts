@@ -132,6 +132,74 @@ describe("outbound request allowlist", () => {
   });
 });
 describe("authenticated API proxy", () => {
+  it("passes only bounded public Problem Details and redacts echoed data, internal extensions and hostile fields", async () => {
+    const response = await proxyApiRequest(request(), env, async () =>
+      Response.json(
+        {
+          status: 500,
+          type: "https://private-api/secret",
+          title: "PrivateMerchant",
+          detail: "bearer secret",
+          traceId: "secret",
+          errors: {
+            amount: ["Amount must be positive."],
+            note: ["PrivateMerchant 12.34"],
+            "secret-owner": ["leak"],
+          },
+        },
+        {
+          status: 400,
+          headers: { "content-type": "application/problem+json" },
+        },
+      ),
+    );
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).toContain(
+      "application/problem+json",
+    );
+    expect(await response.json()).toEqual({
+      type: "about:blank",
+      title: "One or more validation errors occurred.",
+      status: 400,
+      errors: {
+        amount: ["Amount must be positive."],
+        note: ["Review this field."],
+      },
+    });
+  });
+  it("bounds streamed problem bodies and retains generic errors for internal server failures", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new TextEncoder().encode("x".repeat(8192)));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const response = await proxyApiRequest(
+      request(),
+      env,
+      async () =>
+        new Response(stream, {
+          status: 400,
+          headers: { "content-type": "application/problem+json" },
+        }),
+    );
+    expect(cancelled).toBe(true);
+    expect(await response.json()).toEqual({ error: "Invalid API request" });
+    const internal = await proxyApiRequest(request(), env, async () =>
+      Response.json(
+        { errors: { note: ["PrivateMerchant"] } },
+        {
+          status: 500,
+          headers: { "content-type": "application/problem+json" },
+        },
+      ),
+    );
+    expect(internal.status).toBe(503);
+    expect(await internal.text()).not.toContain("PrivateMerchant");
+  });
   it("returns a fixed no-store 401 without contacting upstream for a signed-out browser", async () => {
     const fetcher = vi.fn(
       async () =>

@@ -1,10 +1,15 @@
 "use client";
-import { useId, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import type { Account, Category } from "@/features/onboarding/adapter";
+import { Sheet } from "@/components/ui/sheet";
+import type {
+  Account,
+  Category,
+  FieldErrors,
+} from "@/features/onboarding/adapter";
 import type { TransactionQuery } from "./types";
 const keys = [
   "accountId",
@@ -15,6 +20,7 @@ const keys = [
   "to",
   "cursor",
   "limit",
+  "query",
 ] as const;
 export function parseTransactionQuery(search: string): TransactionQuery {
   const params = new URLSearchParams(search);
@@ -65,17 +71,46 @@ export function useTransactionUrl() {
   }
   return { search, query: parseTransactionQuery(search), navigate };
 }
-export function TransactionFilters({
-  query,
-  accounts,
-  categories,
-  onChange,
-}: {
+type FilterProps = {
   query: TransactionQuery;
   accounts: Account[];
   categories: Category[];
   onChange: (changes: TransactionQuery) => void;
-}) {
+  errors?: FieldErrors;
+};
+export function TransactionFilters(props: FilterProps) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <div className="md:hidden">
+        <Button ref={trigger} onClick={() => setOpen(true)}>
+          Open filters
+        </Button>
+      </div>
+      <div className="hidden md:block">
+        {!open && <FilterControls {...props} />}
+      </div>
+      <Sheet
+        open={open}
+        onOpenChange={setOpen}
+        title="Filter transactions"
+        description="Choose filters to search your history. Changes apply immediately."
+        returnFocus={trigger}
+      >
+        <FilterControls {...props} />
+        <Button onClick={() => setOpen(false)}>Done filtering</Button>
+      </Sheet>
+    </>
+  );
+}
+function FilterControls({
+  query,
+  accounts,
+  categories,
+  onChange,
+  errors,
+}: FilterProps) {
   const id = useId();
   const compatible = categories.filter(
     (item) =>
@@ -146,14 +181,31 @@ export function TransactionFilters({
           ))}
         </Select>
       </Field>
-      <Field id={`${id}-from`} label="From date">
+      <Field
+        id={`${id}-search`}
+        label="Search merchant or note"
+        error={errors?.query?.join(" ")}
+      >
+        <Input
+          type="search"
+          name="query"
+          maxLength={100}
+          value={query.query ?? ""}
+          onChange={(event) => onChange({ query: event.target.value })}
+        />
+      </Field>
+      <Field
+        id={`${id}-from`}
+        label="From date"
+        error={errors?.from?.join(" ")}
+      >
         <Input
           type="date"
           value={query.from ?? ""}
           onChange={(event) => onChange({ from: event.target.value })}
         />
       </Field>
-      <Field id={`${id}-to`} label="To date">
+      <Field id={`${id}-to`} label="To date" error={errors?.to?.join(" ")}>
         <Input
           type="date"
           value={query.to ?? ""}
@@ -172,6 +224,7 @@ export function TransactionFilters({
             from: "",
             to: "",
             limit: "",
+            query: "",
           })
         }
       >

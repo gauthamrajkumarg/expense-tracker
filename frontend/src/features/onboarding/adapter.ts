@@ -50,8 +50,41 @@ const options = () => ({
 });
 export const ledgerApi = {
   profile: () => read(apiClient.GET("/api/profile", options())),
-  accounts: () => read(apiClient.GET("/api/accounts", options())),
-  categories: () => read(apiClient.GET("/api/categories", options())),
+  accounts: (includeArchived = false) =>
+    read(
+      apiClient.GET("/api/accounts", {
+        ...options(),
+        params: { query: { includeArchived } },
+      }),
+    ),
+  categories: (includeArchived = false) =>
+    read(
+      apiClient.GET("/api/categories", {
+        ...options(),
+        params: { query: { includeArchived } },
+      }),
+    ),
+  updateAccount: (
+    accountId: string,
+    body: components["schemas"]["UpdateFinancialAccountRequest"],
+  ) =>
+    read(
+      apiClient.PATCH("/api/accounts/{accountId}", {
+        ...options(),
+        params: { path: { accountId } },
+        body,
+      }),
+    ),
+  archiveAccount: (account: Account) =>
+    read(
+      apiClient.DELETE("/api/accounts/{accountId}", {
+        ...options(),
+        params: {
+          path: { accountId: account.id },
+          query: { version: account.version },
+        },
+      }),
+    ),
   updateProfile: (body: components["schemas"]["UpdateUserProfileRequest"]) =>
     read(apiClient.PUT("/api/profile", { ...options(), body })),
   createAccount: async (body: NewAccount) => {

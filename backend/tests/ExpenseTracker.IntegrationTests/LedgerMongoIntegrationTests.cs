@@ -29,6 +29,31 @@ public sealed class LedgerMongoIntegrationTests
     private static readonly UserIdentity Other = new("issuer-other", "owner");
 
     [LiveLedgerFact]
+    public async Task Merchant_search_history_index_and_all_account_summaries_use_real_owned_documents()
+    {
+        await using var fixture = await Fixture.Create(); var scope = fixture.Scope(); var (account, category) = await scope.References();
+        var first = await scope.Transactions.CreateAsync(Owner, Command(account, category) with { Amount = "1.25", Merchant = "Café   North", Note = "Receipt [42]" }, default);
+        await scope.Transactions.CreateAsync(Owner, Command(account, category) with { Amount = "2.75", Merchant = "Cafe South", Note = "Second" }, default);
+        await scope.Transactions.CreateAsync(Owner, new(account, SystemCategories.All.First(c => c.Type == "income").Id, "income", "10", new(2026, 10, 6)), default);
+        Assert.Equal(first.Id, Assert.Single((await scope.Queries.ListAsync(Owner, new(Query: "café north"), null, 1, default)).Items).Id);
+        Assert.Equal(first.Id, Assert.Single((await scope.Queries.ListAsync(Owner, new(Query: "[42]"), null, 1, default)).Items).Id);
+        Assert.Empty((await scope.Queries.ListAsync(Owner, new(Query: ".*"), null, 10, default)).Items);
+        Assert.Empty((await scope.Queries.ListAsync(Other, new(Query: "café"), null, 10, default)).Items);
+        var query = new LedgerSummaryQueries(scope.Repository, scope.AccountRepository, scope.Writes);
+        var totals = Assert.Single((await query.GetAsync(Owner, default)).Accounts);
+        Assert.Equal("10", totals.Income); Assert.Equal("4", totals.Expense); Assert.Equal("6", totals.Available);
+        Assert.Empty((await query.GetAsync(Other, default)).Accounts);
+        var raw = await fixture.Database.GetCollection<BsonDocument>("transactions").Find(new BsonDocument("_id", first.Id.ToString("D"))).SingleAsync();
+        Assert.Equal("CAFÉ NORTH", raw["normalizedMerchant"].AsString); Assert.Equal("Receipt [42]", raw["note"].AsString);
+        var definitions = await (await fixture.Database.GetCollection<BsonDocument>("transactions").Indexes.ListAsync()).ToListAsync();
+        Assert.Equal(new[] { "owner.issuer", "owner.subject", "normalizedMerchant", "occurredOn", "_id" }, definitions.Single(x => x["name"] == "transaction_owner_merchant_date_id")["key"].AsBsonDocument.Names);
+        await scope.Accounts.ArchiveAsync(Owner, account, 1, default);
+        Assert.Equal("archived", Assert.Single((await query.GetAsync(Owner, default)).Accounts).Status);
+        Assert.Equal("Café   North", (await scope.Transactions.GetAsync(Owner, first.Id, default)).Merchant);
+        await Assert.ThrowsAsync<DomainValidationException>(() => scope.Transactions.CreateAsync(Owner, Command(account, category), default));
+    }
+
+    [LiveLedgerFact]
     public async Task Decimal_indexes_owner_queries_cursor_history_and_soft_delete_match_real_server()
     {
         await using var fixture = await Fixture.Create(); var scope = fixture.Scope();
@@ -168,6 +193,7 @@ public sealed class LedgerMongoIntegrationTests
         public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int calls;
+        public Task<IReadOnlyList<AccountTransactionTotals>> TotalsAsync(UserIdentity owner, CancellationToken ct) => inner.TotalsAsync(owner, ct);
         private async Task Pause(CancellationToken ct) { if (Interlocked.Increment(ref calls) == 1) { Reached.SetResult(); await Release.Task.WaitAsync(ct); } }
         public Task<FinancialTransaction?> FindAsync(UserIdentity owner, Guid id, CancellationToken ct) => inner.FindAsync(owner, id, ct);
         public Task<IReadOnlyList<FinancialTransaction>> ListAsync(UserIdentity owner, TransactionFilter filter, TransactionCursor? cursor, int limit, CancellationToken ct) => inner.ListAsync(owner, filter, cursor, limit, ct);

@@ -7,6 +7,8 @@ import { Card } from "@/components/ui/card";
 import { AccountFields, AccountForm } from "@/features/accounts/account-form";
 import { CategoryManager } from "@/features/categories/category-manager";
 import { TransactionWorkspace } from "@/features/transactions/transaction-workspace";
+import { ProfileMaintenance } from "./profile-maintenance";
+import { AccountMaintenance } from "@/features/accounts/account-maintenance";
 import {
   LedgerError,
   ledgerApi,
@@ -34,6 +36,7 @@ export function OnboardingFlow({
   const [notice, setNotice] = useState("");
   const feedback = useRef<HTMLParagraphElement>(null);
   const [attempt, setAttempt] = useState(0);
+  const [revision, setRevision] = useState(0);
   const [displayName, setDisplayName] = useState("");
   const [homeCurrency, setHomeCurrency] = useState("");
   const [account, setAccount] = useState<NewAccount>({
@@ -50,7 +53,7 @@ export function OnboardingFlow({
   const ready = Boolean(
     data?.profile.displayName &&
     data.profile.homeCurrency &&
-    data.accounts.some((item) => item.status === "active"),
+    data.accounts.length,
   );
   useEffect(() => {
     onReadyChange?.(ready);
@@ -60,7 +63,7 @@ export function OnboardingFlow({
     mounted.current = true;
     Promise.all([
       ledgerApi.profile(),
-      ledgerApi.accounts(),
+      ledgerApi.accounts(true),
       ledgerApi.categories(),
     ])
       .then(([profile, accounts, categories]) => {
@@ -205,7 +208,15 @@ export function OnboardingFlow({
             A little clarity, one account at a time. Your home currency is{" "}
             {data.profile.homeCurrency}.
           </p>
-          <TransactionWorkspace />
+          <ProfileMaintenance
+            profile={data.profile}
+            onChanged={(profile) =>
+              setData((current) =>
+                current ? { ...current, profile } : current,
+              )
+            }
+          />
+          <TransactionWorkspace revision={revision} />
         </section>
         <section
           id="accounts"
@@ -219,21 +230,35 @@ export function OnboardingFlow({
             Opening balances, shown separately in each account’s currency.
           </p>
           <ul className="grid min-w-0 gap-4 sm:grid-cols-2">
-            {data.accounts
-              .filter((item) => item.status === "active")
-              .map((item) => (
-                <li key={item.id}>
-                  <Card>
-                    <h3 className="font-bold">{item.name}</h3>
-                    <p className="text-muted-foreground text-sm">
-                      {item.type === "bank" ? "Bank" : "Cash"}
-                    </p>
-                    <p className="financial-number mt-3 text-xl">
-                      {item.currency} {item.openingBalance}
-                    </p>
-                  </Card>
-                </li>
-              ))}
+            {data.accounts.map((item) => (
+              <li key={item.id}>
+                <Card>
+                  <h3 className="font-bold">{item.name}</h3>
+                  <p className="text-muted-foreground text-sm">
+                    {item.type === "bank" ? "Bank" : "Cash"}
+                  </p>
+                  <p className="financial-number mt-3 text-xl">
+                    {item.currency} {item.openingBalance}
+                  </p>
+                  <AccountMaintenance
+                    account={item}
+                    onChanged={(account) => {
+                      setData((current) =>
+                        current
+                          ? {
+                              ...current,
+                              accounts: current.accounts.map((item) =>
+                                item.id === account.id ? account : item,
+                              ),
+                            }
+                          : current,
+                      );
+                      setRevision((value) => value + 1);
+                    }}
+                  />
+                </Card>
+              </li>
+            ))}
           </ul>
           <details className="bg-card rounded-2xl border p-4">
             <summary className="min-h-11 min-w-11 cursor-pointer p-3 font-bold">
@@ -246,13 +271,14 @@ export function OnboardingFlow({
                   current ? { ...current, accounts } : current,
                 )
               }
-              onCreated={(account) =>
+              onCreated={(account) => {
+                setRevision((value) => value + 1);
                 setData((current) =>
                   current
                     ? { ...current, accounts: [...current.accounts, account] }
                     : current,
-                )
-              }
+                );
+              }}
             />
           </details>
         </section>
@@ -267,7 +293,10 @@ export function OnboardingFlow({
           <p className="text-muted-foreground">
             Start with the defaults, or make room for your own routines.
           </p>
-          <CategoryManager initialCategories={data.categories} />
+          <CategoryManager
+            initialCategories={data.categories}
+            onChanged={() => setRevision((value) => value + 1)}
+          />
         </section>
       </div>
     );

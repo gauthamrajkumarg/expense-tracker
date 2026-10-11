@@ -18,6 +18,61 @@ public sealed class TransactionDraftInterpreterTests(ITestOutputHelper output)
     private static readonly UserIdentity Other = new("https://issuer.test", "other");
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-11T00:00:00Z");
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Preview_respects_merchant_and_calendar_domain_boundaries(bool overlongMerchant)
+    {
+        var fixture = await Fixture.Create();
+        var supported = await fixture.Interpreter.InterpretAsync(Owner, new("at " + new string('a', 200)), default);
+        Assert.False(supported.Unsupported); Assert.Equal(200, supported.Merchant.Value!.Length);
+        var request = overlongMerchant ? new InterpretTransactionRequest("at " + new string('a', 201)) : new("spent 12 THB on yesterday", new(1, 1, 2));
+        var draft = await fixture.Interpreter.InterpretAsync(Owner, request, default);
+        Assert.True(draft.Unsupported); Assert.True(draft.RequiresReview);
+        foreach (var field in new[] { draft.Amount, draft.Currency, draft.TransactionType, draft.OccurredOn, draft.AccountId, draft.CategoryId, draft.Merchant })
+        { Assert.Null(field.Value); Assert.Equal("unresolved", field.Source); Assert.Equal("none", field.Confidence); }
+    }
+
+    [Fact]
+    public async Task Notes_never_become_merchant_history_and_context_cannot_reference_another_owner()
+    {
+        var fixture = await Fixture.Create();
+        await fixture.History.CreateAsync(Owner, FinancialTransaction.Create(Key(Owner), fixture.Account, fixture.Category,
+            "expense", MoneyAmount.Create(1), new(2026, 10, 6), "Cafe", Now, "Other merchant"), default);
+        var draft = await fixture.Interpreter.InterpretAsync(Owner, new("spent 12 THB at Cafe"), default);
+        Assert.Null(draft.CategoryId.Value); Assert.Equal("rule", draft.AccountId.Source);
+        var other = await fixture.Interpreter.InterpretAsync(Other, new("spent 12 THB", PreferredAccountId: fixture.Account.Id), default);
+        Assert.Null(other.AccountId.Value); Assert.Null(other.CategoryId.Value);
+        var date = await fixture.Interpreter.InterpretAsync(Owner, new("on yesterday"), default);
+        Assert.Null(date.OccurredOn.Value); Assert.Equal("unresolved", date.OccurredOn.Source); Assert.NotNull(date.OccurredOn.Warning);
+    }
+
+    [Fact]
+    public async Task Explicit_locale_corpus_is_exact_and_invalid_grouping_never_gets_safe_required_fields()
+    {
+        var fixture = await Fixture.Create();
+        var supported = new[] {
+            ("en-US", "spent 1,234.56 THB on 10/06/2026", "1234.56", "2026-10-06"),
+            ("en-GB", "paid 1,234 THB on 06/10/2026", "1234", "2026-10-06"),
+            ("de-DE", "paid 1.234,56 THB on 06.10.2026", "1234.56", "2026-10-06"),
+            ("de-DE", "paid 12,50 THB on yesterday", "12.5", "2026-10-10"),
+            ("en-US", "paid 12.50 THB on today", "12.5", "2026-10-11") };
+        foreach (var (locale, text, amount, date) in supported)
+        {
+            var draft = await fixture.Interpreter.InterpretAsync(Owner, new(text, new(2026, 10, 11), fixture.Account.Id, locale), default);
+            Assert.False(draft.Unsupported); Assert.True(draft.RequiresReview); Assert.Equal(amount, draft.Amount.Value); Assert.Equal(date, draft.OccurredOn.Value);
+            Assert.Equal("explicit", draft.Amount.Source); Assert.Equal("high", draft.Amount.Confidence); Assert.Equal("THB", draft.Currency.Value); Assert.Equal("expense", draft.TransactionType.Value);
+            Assert.Equal(fixture.Account.Id.ToString("D"), draft.AccountId.Value); Assert.Equal("default", draft.AccountId.Source); Assert.Equal("low", draft.AccountId.Confidence); Assert.NotNull(draft.AccountId.Warning); Assert.Null(draft.CategoryId.Value);
+        }
+        foreach (var (locale, text) in new[] { ("en-US", "spent 12,34 THB"), ("de-DE", "spent 12.34 THB"), ("en-GB", "spent 1,23,456 THB"), ("en-US", "spent 1.234,56 THB"), ("de-DE", "spent 1,234.56 THB"), ("en-US", "spent 12 THB on 31/01/2026"), ("de-DE", "spent 12 THB on 02.30.2026"), ("en-US", "transfer 1,234 USD"), ("de-DE", "spent 12,50 EUR plus fee 2"), ("en-US", "spent $1,234 USD") })
+        {
+            var draft = await fixture.Interpreter.InterpretAsync(Owner, new(text, new(2026, 10, 11), fixture.Account.Id, locale), default);
+            Assert.True(draft.Unsupported); Assert.True(draft.RequiresReview);
+            foreach (var field in new[] { draft.Amount, draft.Currency, draft.TransactionType, draft.OccurredOn, draft.AccountId, draft.CategoryId, draft.Merchant }) { Assert.Null(field.Value); Assert.Equal("unresolved", field.Source); Assert.Equal("none", field.Confidence); Assert.NotNull(field.Warning); }
+        }
+        output.WriteLine("Locale v2 supported: 5/5 exact scenarios; adversarial: 10/10; unsafe required fields: 0.");
+    }
+
     [Fact]
     public async Task Supported_grammar_is_exact_with_pinned_field_sources()
     {
@@ -50,8 +105,8 @@ public sealed class TransactionDraftInterpreterTests(ITestOutputHelper output)
             var explicitReference = label is "iso" or "comma";
             Assert.True(draft.AccountId.Value == (currency == "THB" ? fixture.Account.Id.ToString("D") : null), label + ": account");
             Assert.True(draft.AccountId.Source == (explicitReference ? "explicit" : currency == "THB" ? "rule" : "unresolved"), label + ": account source");
-            Assert.True(draft.CategoryId.Value == (explicitReference ? fixture.Category.Id.ToString("D") : null), label + ": category");
-            Assert.True(draft.CategoryId.Source == (explicitReference ? "explicit" : "unresolved"), label + ": category source");
+            Assert.True(draft.CategoryId.Value == (explicitReference ? fixture.Category.Id.ToString("D") : label == "salary" ? "00000000-0000-0000-0000-000000000001" : null), label + ": category");
+            Assert.True(draft.CategoryId.Source == (explicitReference ? "explicit" : label == "salary" ? "rule" : "unresolved"), label + ": category source");
             Assert.Null(draft.Merchant.Value);
             Assert.Equal("unresolved", draft.Merchant.Source);
             Assert.Equal("high", draft.Amount.Confidence); Assert.Equal("high", draft.Currency.Confidence);
@@ -86,11 +141,11 @@ public sealed class TransactionDraftInterpreterTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Exact_merchant_note_history_is_owned_and_only_compatible_active_references_are_suggested()
+    public async Task Normalized_merchant_history_is_owned_and_only_compatible_active_references_are_suggested()
     {
         var fixture = await Fixture.Create();
         await fixture.History.CreateAsync(Owner, FinancialTransaction.Create(Key(Owner), fixture.Account, fixture.Category,
-            "expense", MoneyAmount.Create(3), new(2026, 10, 6), "Cafe", Now), default);
+            "expense", MoneyAmount.Create(3), new(2026, 10, 6), "Receipt", Now, " CAFE "), default);
         var draft = await fixture.Interpreter.InterpretAsync(Owner, new("spent 12 THB at Cafe on 2026-10-06"), default);
         Assert.Equal("Cafe", draft.Merchant.Value);
         Assert.Equal("explicit", draft.Merchant.Source);
@@ -182,7 +237,7 @@ public sealed class TransactionDraftInterpreterTests(ITestOutputHelper output)
         var secondCategory = Category.Create(Key(Owner), "Coffee", "expense", Now);
         await fixture.Accounts.CreateAsync(Owner, secondAccount, default); await fixture.Categories.CreateAsync(Owner, secondCategory, default);
         foreach (var (account, category) in new[] { (fixture.Account, fixture.Category), (secondAccount, secondCategory) })
-            await fixture.History.CreateAsync(Owner, FinancialTransaction.Create(Key(Owner), account, category, "expense", MoneyAmount.Create(1), new(2026, 10, 6), "Cafe", Now), default);
+            await fixture.History.CreateAsync(Owner, FinancialTransaction.Create(Key(Owner), account, category, "expense", MoneyAmount.Create(1), new(2026, 10, 6), "Receipt", Now, "Cafe"), default);
         var draft = await fixture.Interpreter.InterpretAsync(Owner, new("spent 12 THB at Cafe"), default);
         Assert.Null(draft.AccountId.Value); Assert.Null(draft.CategoryId.Value);
         var duplicate = Category.Create(Key(Owner), "Food", "expense", Now); await fixture.Categories.CreateAsync(Owner, duplicate, default);

@@ -5,6 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Field, FormSummary } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
 import { LedgerError } from "@/features/onboarding/adapter";
+import type { Account } from "@/features/onboarding/adapter";
+import { Select } from "@/components/ui/select";
 import { transactionApi } from "./adapter";
 import { TransactionPreview } from "./transaction-preview";
 import type { InterpretationDraft, Transaction } from "./types";
@@ -12,11 +14,15 @@ import type { InterpretationDraft, Transaction } from "./types";
 export function QuickEntry({
   disabled = false,
   onSaved,
+  accounts = [],
 }: {
   disabled?: boolean;
   onSaved: (transaction: Transaction) => void;
+  accounts?: Account[];
 }) {
   const [text, setText] = useState("");
+  const [locale, setLocale] = useState("");
+  const [preferredAccountId, setPreferredAccountId] = useState("");
   const [draft, setDraft] = useState<InterpretationDraft | null>(null);
   const [error, setError] = useState<LedgerError | null>(null);
   const [pending, setPending] = useState(false);
@@ -60,7 +66,13 @@ export function QuickEntry({
     setPending(true);
     setError(null);
     try {
-      const result = await transactionApi.interpret(text, controller.signal);
+      const today = new Date();
+      const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+      const result = await transactionApi.interpret(text, controller.signal, {
+        localDate,
+        locale: locale || undefined,
+        preferredAccountId: preferredAccountId || undefined,
+      });
       if (!controller.signal.aborted) setDraft(result);
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -107,9 +119,45 @@ export function QuickEntry({
         >
           {pending ? "Preparing review…" : "Review entry"}
         </Button>
+        <details>
+          <summary className="min-h-11 min-w-11 cursor-pointer p-3">
+            Quick Entry preferences
+          </summary>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field id={`${id}-locale`} label="Number and date format">
+              <Select
+                value={locale}
+                onChange={(event) => setLocale(event.target.value)}
+                disabled={disabled || pending}
+              >
+                <option value="">Unspecified: no grouping, ISO dates</option>
+                <option value="en-US">US: 1,234.56 · MM/DD/YYYY</option>
+                <option value="en-GB">UK: 1,234.56 · DD/MM/YYYY</option>
+                <option value="de-DE">German: 1.234,56 · DD.MM.YYYY</option>
+              </Select>
+            </Field>
+            <Field id={`${id}-preferred`} label="Preferred account">
+              <Select
+                value={preferredAccountId}
+                onChange={(event) => setPreferredAccountId(event.target.value)}
+                disabled={disabled || pending}
+              >
+                <option value="">No preference</option>
+                {accounts
+                  .filter((account) => account.status === "active")
+                  .map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name} ({account.currency})
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+          </div>
+        </details>
         <p className="text-muted-foreground text-sm">
           Enter one positive amount, an ISO currency or € / £ / ₹ / ฿, and an
-          ISO date. Use Add transaction for manual entry.
+          ISO date, today or yesterday. Select a format for grouped amounts and
+          local dates. Use Add transaction for manual entry.
         </p>
         {error && (
           <FormSummary>

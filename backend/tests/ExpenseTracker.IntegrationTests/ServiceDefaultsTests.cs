@@ -152,6 +152,7 @@ public sealed class ServiceDefaultsTests
         const string secretHeader = "Bearer private-token";
         const string connectionString = "mongodb://user:private-password@localhost:27017";
         const string userAgent = "expense-tracker-private-user-agent-8675309";
+        const string search = "SyntheticPrivateMerchant-87.65";
         var traceId = ActivityTraceId.CreateRandom();
         var spanProcessor = new CapturingProcessor();
         var logProcessor = new CapturingLogProcessor();
@@ -165,7 +166,7 @@ public sealed class ServiceDefaultsTests
             logProcessor);
         using var client = factory.CreateClient();
 
-        using var statusRequest = new HttpRequestMessage(HttpMethod.Get, "/api/status");
+        using var statusRequest = new HttpRequestMessage(HttpMethod.Get, $"/api/status?query={search}");
         statusRequest.Headers.TryAddWithoutValidation("Authorization", secretHeader);
         statusRequest.Headers.TryAddWithoutValidation("User-Agent", userAgent);
         statusRequest.Headers.TryAddWithoutValidation("traceparent", $"00-{traceId}-{ActivitySpanId.CreateRandom()}-01");
@@ -192,12 +193,14 @@ public sealed class ServiceDefaultsTests
         Assert.DoesNotContain(userAgent, exportedTags);
         Assert.DoesNotContain(secretHeader, exportedTags);
         Assert.DoesNotContain(connectionString, exportedTags);
+        Assert.DoesNotContain(search, exportedTags);
         Assert.DoesNotContain("Healthy", exportedTags);
         Assert.Contains(logProcessor.Entries, entry => entry.Contains("Telemetry observer active"));
         var exportedLogs = string.Join(" ", logProcessor.Entries);
         Assert.DoesNotContain(userAgent, exportedLogs);
         Assert.DoesNotContain(secretHeader, exportedLogs);
         Assert.DoesNotContain(connectionString, exportedLogs);
+        Assert.DoesNotContain(search, exportedLogs);
         Assert.DoesNotContain("Healthy", exportedLogs);
     }
 

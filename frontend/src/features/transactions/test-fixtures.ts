@@ -10,6 +10,7 @@ export const transaction: components["schemas"]["TransactionResponse"] = {
   currency: "THB",
   occurredOn: "2026-10-11",
   note: "Lunch with a very long descriptive note",
+  merchant: null,
   createdAt: "2026-10-11T00:00:00Z",
   updatedAt: "2026-10-11T00:00:00Z",
   version: 1,
@@ -35,6 +36,8 @@ export function installTransactions(
     const path = new URL(request.url).pathname;
     if (path === "/api/accounts") return Response.json([account, usd]);
     if (path === "/api/categories") return Response.json([category, salary]);
+    if (path === "/api/transactions/summary")
+      return Response.json({ accounts: [] });
     if (path === "/api/transactions")
       return Response.json({ items: [transaction], nextCursor: null });
     if (path === `/api/transactions/${transaction.id}`)

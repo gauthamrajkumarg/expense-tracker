@@ -3,11 +3,14 @@ import type { components } from "../src/lib/api/generated/schema";
 
 type Schemas = components["schemas"];
 const stamp = "2026-10-11T00:00:00Z";
+export const accountId = "10000000-0000-4000-8000-000000000001";
+export const categoryId = "20000000-0000-4000-8000-000000000001";
+export const transactionId = "30000000-0000-4000-8000-000000000001";
 export const accountName = "SyntheticEverydayInternationalAccount".repeat(2);
 export const categoryName = "SyntheticTranslatedLikeEverydayExpenses".repeat(2);
 export const longNote = "SyntheticMerchantWithoutWhitespace".repeat(8);
 const account: Schemas["FinancialAccountResponse"] = {
-  id: "synthetic-account",
+  id: accountId,
   name: accountName,
   type: "bank",
   currency: "THB",
@@ -18,19 +21,19 @@ const account: Schemas["FinancialAccountResponse"] = {
   version: 1,
 };
 const category: Schemas["CategoryResponse"] = {
-  id: "synthetic-category",
+  id: categoryId,
   name: categoryName,
   transactionType: "expense",
   icon: "utensils",
   colorToken: "orange",
-  isSystemDefault: true,
+  isSystemDefault: false,
   status: "active",
   createdAt: stamp,
   updatedAt: stamp,
   version: 1,
 };
 const transaction: Schemas["TransactionResponse"] = {
-  id: "synthetic-transaction",
+  id: transactionId,
   accountId: account.id,
   categoryId: category.id,
   transactionType: "expense",
@@ -38,6 +41,7 @@ const transaction: Schemas["TransactionResponse"] = {
   currency: "THB",
   occurredOn: "2026-10-11",
   note: longNote,
+  merchant: "Synthetic Cafe",
   createdAt: stamp,
   updatedAt: stamp,
   version: 1,
@@ -64,6 +68,17 @@ export async function installLedger(
   const unexpected: string[] = [];
   page.on("pageerror", () => unexpected.push("browser runtime error"));
   let rows = [{ ...transaction }];
+  let currentAccount = { ...account };
+  let currentCategory = { ...category };
+  let currentProfile: Schemas["UserProfileResponse"] = {
+    id: "40000000-0000-4000-8000-000000000001",
+    displayName: "SyntheticPerson",
+    email: "fixture@example.test",
+    homeCurrency: "THB",
+    createdAt: stamp,
+    updatedAt: stamp,
+    version: 1,
+  };
   let authenticated = !options.signedOut;
   // All application transport remains real, including the generated client.
   // Only external HTTP dependencies are replaced; no cookies or bearer tokens.
@@ -89,19 +104,74 @@ export async function installLedger(
     }
     if (!path.startsWith("/api/")) return route.continue();
     if (method === "GET") reads.push(url.pathname + url.search);
-    else writes.push({ method, path, body: request.postDataJSON() });
+    else
+      writes.push({
+        method,
+        path,
+        body: method === "DELETE" ? null : request.postDataJSON(),
+      });
     if (method === "GET" && path === "/api/profile")
+      return json(currentProfile);
+    if (method === "PUT" && path === "/api/profile") {
+      currentProfile = {
+        ...currentProfile,
+        ...request.postDataJSON(),
+        version: Number(currentProfile.version) + 1,
+      };
+      return json(currentProfile);
+    }
+    if (method === "GET" && path === "/api/accounts")
+      return json(
+        currentAccount.status === "active" ||
+          url.searchParams.get("includeArchived") === "true"
+          ? [currentAccount]
+          : [],
+      );
+    if (method === "GET" && path === "/api/categories")
+      return json(
+        currentCategory.status === "active" ||
+          url.searchParams.get("includeArchived") === "true"
+          ? [currentCategory]
+          : [],
+      );
+    if (path === `/api/accounts/${accountId}` && method === "PATCH") {
+      currentAccount = {
+        ...currentAccount,
+        ...request.postDataJSON(),
+        version: Number(currentAccount.version) + 1,
+      };
+      return json(currentAccount);
+    }
+    if (path === `/api/accounts/${accountId}` && method === "DELETE") {
+      currentAccount = {
+        ...currentAccount,
+        status: "archived",
+        version: Number(currentAccount.version) + 1,
+      };
+      return json(currentAccount);
+    }
+    if (path === `/api/categories/${categoryId}` && method === "DELETE") {
+      currentCategory = {
+        ...currentCategory,
+        status: "archived",
+        version: Number(currentCategory.version) + 1,
+      };
+      return json(currentCategory);
+    }
+    if (path === "/api/transactions/summary" && method === "GET")
       return json({
-        id: "synthetic-profile",
-        displayName: "SyntheticPerson",
-        email: "fixture@example.test",
-        homeCurrency: "THB",
-        createdAt: stamp,
-        updatedAt: stamp,
-        version: 1,
-      } satisfies Schemas["UserProfileResponse"]);
-    if (method === "GET" && path === "/api/accounts") return json([account]);
-    if (method === "GET" && path === "/api/categories") return json([category]);
+        accounts: [
+          {
+            accountId,
+            name: currentAccount.name,
+            status: currentAccount.status,
+            currency: "THB",
+            income: "0",
+            expense: rows.length ? transaction.amount : "0",
+            available: rows.length ? "0" : account.openingBalance,
+          },
+        ],
+      } satisfies Schemas["LedgerSummary"]);
     if (path === "/api/transactions/interpret" && method === "POST") {
       if (options.busy) return json({ title: "Busy", status: 429 }, 429);
       const draft: Schemas["TransactionDraft"] = {
@@ -165,27 +235,21 @@ export async function installLedger(
       const saved = {
         ...transaction,
         ...body,
-        id: "synthetic-created",
+        id: "30000000-0000-4000-8000-000000000002",
         currency: "THB",
         version: 1,
       };
       rows = [saved, ...rows];
       return json(saved, 201);
     }
-    if (
-      path === "/api/transactions/synthetic-transaction" &&
-      method === "PATCH"
-    ) {
+    if (path === `/api/transactions/${transactionId}` && method === "PATCH") {
       const body =
         request.postDataJSON() as Schemas["UpdateTransactionRequest"];
       const saved = { ...transaction, ...body, currency: "THB", version: 2 };
       rows = rows.map((row) => (row.id === saved.id ? saved : row));
       return json(saved);
     }
-    if (
-      path === "/api/transactions/synthetic-transaction" &&
-      method === "DELETE"
-    ) {
+    if (path === `/api/transactions/${transactionId}` && method === "DELETE") {
       rows = rows.filter((row) => row.id !== transaction.id);
       return route.fulfill({ status: 204 });
     }
@@ -252,14 +316,11 @@ export async function tabTo(page: Page, target: Locator, reverse = false) {
 export async function fillTransaction(dialog: Locator, amount = "18.75") {
   await dialog.getByLabel("Type", { exact: true }).selectOption("expense");
   await dialog.getByLabel("Amount", { exact: true }).fill(amount);
-  await dialog
-    .getByLabel("Account", { exact: true })
-    .selectOption("synthetic-account");
-  await dialog
-    .getByLabel("Category", { exact: true })
-    .selectOption("synthetic-category");
+  await dialog.getByLabel("Account", { exact: true }).selectOption(accountId);
+  await dialog.getByLabel("Category", { exact: true }).selectOption(categoryId);
   await dialog.getByLabel("Date", { exact: true }).fill("2026-10-11");
   await dialog
     .getByLabel("Note (optional)")
     .fill("Synthetic corrected merchant");
+  await dialog.getByLabel("Merchant (optional)").fill("Synthetic merchant");
 }

@@ -1,10 +1,111 @@
 import { render, screen, waitFor, within, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { transaction, installTransactions } from "./test-fixtures";
+import {
+  account,
+  category,
+  transaction,
+  installTransactions,
+} from "./test-fixtures";
 import { TransactionWorkspace } from "./transaction-workspace";
 beforeEach(() => window.history.replaceState(null, "", "/"));
 afterEach(() => vi.unstubAllGlobals());
+it("displays authoritative summaries independently of pages and refreshes after deletion", async () => {
+  let removed = false;
+  installTransactions(async (request) => {
+    if (request.method === "DELETE") {
+      removed = true;
+      return new Response(null, { status: 204 });
+    }
+    if (new URL(request.url).pathname === "/api/transactions/summary")
+      return Response.json({
+        accounts: [
+          {
+            accountId: account.id,
+            name: account.name,
+            currency: "THB",
+            status: "active",
+            income: "100",
+            expense: removed ? "0" : "51",
+            available: removed ? "100" : "49",
+          },
+        ],
+      });
+  });
+  render(<TransactionWorkspace />);
+  const summary = await screen.findByRole("region", {
+    name: "Ledger summaries",
+  });
+  await waitFor(() =>
+    expect(within(summary).getByText("THB 49")).toBeInTheDocument(),
+  );
+  await userEvent.click(
+    within(await screen.findByRole("table")).getByRole("button", {
+      name: /Delete/,
+    }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Delete transaction" }),
+  );
+  await waitFor(() =>
+    expect(within(summary).getAllByText(/THB 100/).length).toBeGreaterThan(0),
+  );
+  expect(within(summary).queryByText("THB 49")).not.toBeInTheDocument();
+});
+it("keeps archived reference labels in history and filters but excludes them from new writes", async () => {
+  installTransactions(async (request) => {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/accounts")
+      return Response.json(
+        url.searchParams.get("includeArchived") === "true"
+          ? [{ ...account, status: "archived" }]
+          : [],
+      );
+    if (url.pathname === "/api/categories")
+      return Response.json(
+        url.searchParams.get("includeArchived") === "true"
+          ? [{ ...category, status: "archived" }]
+          : [],
+      );
+  });
+  render(<TransactionWorkspace />);
+  const table = await screen.findByRole("table");
+  expect(within(table).getByText(account.name)).toBeInTheDocument();
+  expect(within(table).getByText(category.name)).toBeInTheDocument();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Add transaction" }),
+  );
+  const dialog = screen.getByRole("dialog");
+  expect(
+    within(dialog).queryByRole("option", { name: /Everyday/ }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole("option", { name: "Food" }),
+  ).not.toBeInTheDocument();
+});
+it("serializes and resets search with pagination and provides a keyboard filter sheet", async () => {
+  installTransactions();
+  window.history.replaceState(null, "", "/?query=cafe&cursor=old");
+  render(<TransactionWorkspace />);
+  const search = await screen.findByRole("searchbox", {
+    name: "Search merchant or note",
+  });
+  expect(search).toHaveValue("cafe");
+  await userEvent.clear(search);
+  await userEvent.type(search, "tea");
+  expect(new URLSearchParams(window.location.search).get("query")).toBe("tea");
+  expect(new URLSearchParams(window.location.search).has("cursor")).toBe(false);
+  const trigger = screen.getByRole("button", { name: "Open filters" });
+  await userEvent.click(trigger);
+  const sheet = screen.getByRole("dialog", { name: "Filter transactions" });
+  expect(sheet.contains(document.activeElement)).toBe(true);
+  await userEvent.click(
+    within(sheet).getByRole("button", { name: "Clear filters" }),
+  );
+  expect(new URLSearchParams(window.location.search).has("query")).toBe(false);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
 it("shows loading then equivalent semantic table/cards with separate currencies and non-color cues", async () => {
   installTransactions(async (request) =>
     new URL(request.url).pathname === "/api/transactions"

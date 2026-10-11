@@ -85,6 +85,9 @@ export function TransactionList({
                 <p className="text-muted-foreground text-sm">
                   {direction(transaction) === "income" ? "Income" : "Expense"}
                 </p>
+                {transaction.merchant && (
+                  <p className="mt-2">Merchant: {transaction.merchant}</p>
+                )}
                 {transaction.note && <p className="mt-2">{transaction.note}</p>}
               </th>
               <td className="border-b p-3">{amount(transaction)}</td>
@@ -119,6 +122,12 @@ export function TransactionList({
                 </dt>
                 <dd>{amount(transaction)}</dd>
               </div>
+              {transaction.merchant && (
+                <div className="mt-2">
+                  <dt className="text-muted-foreground text-sm">Merchant</dt>
+                  <dd>{transaction.merchant}</dd>
+                </div>
+              )}
               {transaction.note && (
                 <div className="mt-2">
                   <dt className="text-muted-foreground text-sm">Note</dt>

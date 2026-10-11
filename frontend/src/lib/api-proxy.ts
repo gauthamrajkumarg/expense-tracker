@@ -94,6 +94,171 @@ function discard(body: ReadableStream<Uint8Array> | null) {
   // A stalled/malicious cancellation promise must never hold an error response.
   void body?.cancel().catch(() => undefined);
 }
+// Public validation is a deliberately closed vocabulary: upstream exceptions,
+// echoed input, URLs, traces and arbitrary extension fields never cross the BFF.
+const PUBLIC_MESSAGES = new Set([
+  "Amount must be positive.",
+  "Amount must be a representable decimal string.",
+  "Amount exceeds supported decimal precision.",
+  "A calendar date is required.",
+  "The date range is invalid.",
+  "Note must contain at most 1000 characters.",
+  "Merchant must contain at most 200 characters without control characters.",
+  "Search must contain at most 100 characters without control characters.",
+  "Transaction type must be income or expense.",
+  "Category type must be income or expense.",
+  "Account type must be cash or bank.",
+  "An active owned account is required.",
+  "An active category of the selected transaction type is required.",
+  "Currency must match the selected account.",
+  "Choose a supported ISO 4217 currency code.",
+  "Name must contain between 1 and 100 characters.",
+  "Display name must contain between 1 and 100 characters.",
+  "A positive version is required.",
+  "A positive profile version is required.",
+  "Limit must be between 1 and 100.",
+  "Enter between 1 and 500 characters.",
+  "Use a JSON text field containing between 1 and 500 characters.",
+  "Presentation tokens must contain between 1 and 64 characters.",
+  "Choose a supported Quick Entry locale.",
+  "A valid local calendar date is required.",
+  "The resource changed. Reload and retry with its current version.",
+  "The transaction changed. Reload and retry with its current version.",
+  "The account changed. Reload and retry with its current version.",
+  "The category changed. Reload and retry with its current version.",
+  "A referenced category cannot change type.",
+  "System categories cannot be changed.",
+  "The account is archived.",
+  "The category is archived.",
+]);
+const PUBLIC_FIELDS = new Set([
+  "amount",
+  "openingBalance",
+  "accountId",
+  "categoryId",
+  "transactionType",
+  "type",
+  "occurredOn",
+  "merchant",
+  "note",
+  "currency",
+  "homeCurrency",
+  "name",
+  "displayName",
+  "version",
+  "icon",
+  "colorToken",
+  "from",
+  "to",
+  "query",
+  "cursor",
+  "limit",
+  "text",
+  "locale",
+  "localDate",
+  "preferredAccountId",
+]);
+async function publicProblem(
+  upstream: Response,
+  signal: AbortSignal,
+  method: string,
+): Promise<Response | null> {
+  if (
+    ![400, 401, 403, 404, 409, 422, 429].includes(upstream.status) ||
+    method === "HEAD" ||
+    !/^application\/problem\+json(?:;|$)/i.test(
+      upstream.headers.get("content-type") ?? "",
+    ) ||
+    !upstream.body
+  )
+    return null;
+  const reader = upstream.body.getReader();
+  try {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const chunk = await abortable(reader.read(), signal);
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > 16_384) return null;
+      chunks.push(chunk.value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const value: unknown = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    );
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      return null;
+    const problem = value as Record<string, unknown>;
+    const errors: Record<string, string[]> = {};
+    if (
+      problem.errors &&
+      typeof problem.errors === "object" &&
+      !Array.isArray(problem.errors)
+    ) {
+      for (const [field, messages] of Object.entries(problem.errors).slice(
+        0,
+        32,
+      )) {
+        if (
+          !PUBLIC_FIELDS.has(field) ||
+          !Array.isArray(messages) ||
+          !messages.length
+        )
+          continue;
+        errors[field] = [
+          ...new Set(
+            messages
+              .slice(0, 4)
+              .map((message) =>
+                typeof message === "string" && PUBLIC_MESSAGES.has(message)
+                  ? message
+                  : "Review this field.",
+              ),
+          ),
+        ];
+      }
+    }
+    const status = upstream.status;
+    const title = Object.keys(errors).length
+      ? "One or more validation errors occurred."
+      : status === 409
+        ? "The resource could not be changed."
+        : status === 404
+          ? "Resource not found."
+          : "The request could not be completed.";
+    const detail =
+      typeof problem.detail === "string" && PUBLIC_MESSAGES.has(problem.detail)
+        ? problem.detail
+        : undefined;
+    return Response.json(
+      {
+        type: "about:blank",
+        title,
+        status,
+        ...(detail ? { detail } : {}),
+        ...(Object.keys(errors).length ? { errors } : {}),
+      },
+      {
+        status,
+        headers: {
+          ...RESPONSE_HEADERS,
+          "content-type": "application/problem+json",
+          ...(status === 429 ? { "retry-after": "60" } : {}),
+        },
+      },
+    );
+  } catch {
+    return null;
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}
 function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const aborted = () => reject(new Error("API unavailable"));
@@ -270,9 +435,11 @@ export async function proxyApiRequest(
   }
   const status = upstream.status;
   if (status >= 300 && status !== 304) {
-    discard(upstream.body);
+    const problem = await publicProblem(upstream, signal, method);
+    if (!upstream.bodyUsed) discard(upstream.body);
     finish();
     failure("upstream_error", status);
+    if (problem) return finishResponse(problem);
     const messages: Record<number, string> = {
       400: "Invalid API request",
       401: "Authentication required",

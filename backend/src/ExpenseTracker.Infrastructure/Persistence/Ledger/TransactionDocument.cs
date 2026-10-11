@@ -17,6 +17,9 @@ public sealed class TransactionDocument
     [BsonElement("currency")] public required string Currency { get; init; }
     [BsonElement("occurredOn")] public required string OccurredOn { get; init; }
     [BsonElement("note")] public string? Note { get; init; }
+    [BsonElement("merchant")] public string? Merchant { get; init; }
+    [BsonElement("normalizedMerchant")] public string? NormalizedMerchant { get; init; }
+    [BsonElement("normalizedNote")] public string? NormalizedNote { get; init; }
     [BsonElement("isDeleted")] public bool IsDeleted { get; init; }
     [BsonElement("createdAt"), BsonDateTimeOptions(Kind = DateTimeKind.Utc)] public DateTime CreatedAt { get; init; }
     [BsonElement("updatedAt"), BsonDateTimeOptions(Kind = DateTimeKind.Utc)] public DateTime UpdatedAt { get; init; }
@@ -33,6 +36,9 @@ public sealed class TransactionDocument
         Currency = transaction.Currency.Value,
         OccurredOn = transaction.OccurredOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         Note = transaction.Note,
+        Merchant = transaction.Merchant,
+        NormalizedMerchant = transaction.NormalizedMerchant,
+        NormalizedNote = TransactionText.Normalize(transaction.Note),
         IsDeleted = transaction.IsDeleted,
         CreatedAt = transaction.CreatedAt.UtcDateTime,
         UpdatedAt = transaction.UpdatedAt.UtcDateTime,
@@ -42,5 +48,5 @@ public sealed class TransactionDocument
     public FinancialTransaction ToDomain() => FinancialTransaction.Rehydrate(Guid.Parse(Id), Owner.ToDomain(),
         Guid.Parse(AccountId), Guid.Parse(CategoryId), TransactionType, MoneyAmount.Create(Amount), CurrencyCode.Create(Currency),
         DateOnly.ParseExact(OccurredOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), Note, IsDeleted,
-        new DateTimeOffset(CreatedAt, TimeSpan.Zero), new DateTimeOffset(UpdatedAt, TimeSpan.Zero), Version);
+        new DateTimeOffset(CreatedAt, TimeSpan.Zero), new DateTimeOffset(UpdatedAt, TimeSpan.Zero), Version, Merchant);
 }

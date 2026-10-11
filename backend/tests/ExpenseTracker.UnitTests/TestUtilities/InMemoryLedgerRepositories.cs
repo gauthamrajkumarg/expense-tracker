@@ -25,6 +25,13 @@ internal sealed class InMemoryTransactionRepository(IFinancialAccountRepository 
 {
     private readonly Dictionary<Guid, FinancialTransaction> transactions = [];
     private readonly object gate = new();
+    public Task<IReadOnlyList<AccountTransactionTotals>> TotalsAsync(UserIdentity owner, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate) return Task.FromResult<IReadOnlyList<AccountTransactionTotals>>(transactions.Values.Where(t => t.OwnerKey == Key(owner) && !t.IsDeleted)
+            .GroupBy(t => new { t.AccountId, t.Currency }).Select(g => new AccountTransactionTotals(g.Key.AccountId, g.Key.Currency.Value,
+                g.Where(t => t.TransactionType == "income").Sum(t => t.Amount.Value), g.Where(t => t.TransactionType == "expense").Sum(t => t.Amount.Value))).ToArray());
+    }
     public Task<FinancialTransaction?> FindAsync(UserIdentity owner, Guid id, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -37,6 +44,8 @@ internal sealed class InMemoryTransactionRepository(IFinancialAccountRepository 
             (filter.AccountId is null || t.AccountId == filter.AccountId) && (filter.CategoryId is null || t.CategoryId == filter.CategoryId) &&
             (filter.TransactionType is null || t.TransactionType == filter.TransactionType) && (filter.Currency is null || t.Currency.Value == filter.Currency) &&
             (filter.From is null || t.OccurredOn >= filter.From) && (filter.To is null || t.OccurredOn <= filter.To) &&
+            (filter.NormalizedMerchant is null || t.NormalizedMerchant == filter.NormalizedMerchant) &&
+            (TransactionText.Normalize(filter.Query) is not { } query || t.NormalizedMerchant?.Contains(query, StringComparison.Ordinal) == true || TransactionText.Normalize(t.Note)?.Contains(query, StringComparison.Ordinal) == true) &&
             (cursor is null || cursor.IsAfter(t.OccurredOn, t.Id))).OrderByDescending(t => t.OccurredOn).ThenByDescending(t => t.Id.ToString("D"), StringComparer.Ordinal).Take(limit).ToArray());
     }
     public Task<bool> IsReferencedAsync(UserIdentity owner, Guid categoryId, CancellationToken cancellationToken)

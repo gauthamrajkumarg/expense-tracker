@@ -12,12 +12,107 @@ import {
   accountName,
   categoryName,
   longNote,
+  accountId,
+  categoryId,
 } from "./ledger-fixture";
 
 const axeSource = readFileSync(
   createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
   "utf8",
 );
+for (const width of [320, 1440]) {
+  test(`profile/account maintenance and archived historical labels at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const api = await installLedger(page);
+    await openLedger(page);
+    await page
+      .getByRole("button", { name: "Add transaction", exact: true })
+      .click();
+    const create = page.getByRole("dialog", {
+      name: "Add transaction",
+      exact: true,
+    });
+    await fillTransaction(create);
+    await create
+      .getByRole("button", { name: "Save transaction", exact: true })
+      .click();
+    await expect(create).toBeHidden();
+    await page.getByText("Edit profile", { exact: true }).click();
+    await page
+      .getByLabel("Display name", { exact: true })
+      .fill("Synthetic Updated");
+    await page.getByLabel("Home currency", { exact: true }).fill("USD");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Your ledger, Synthetic Updated" }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: `Manage ${accountName}`, exact: true })
+      .click();
+    const form = page.getByRole("form", { name: "Account maintenance" });
+    await form
+      .getByLabel("Account name", { exact: true })
+      .fill("Synthetic renamed account");
+    await form.getByRole("button", { name: "Save account name" }).click();
+    await expect(
+      page
+        .getByRole("heading", {
+          name: "Synthetic renamed account",
+          exact: true,
+        })
+        .last(),
+    ).toBeVisible();
+    await form.getByRole("button", { name: "Archive account" }).click();
+    await accessibility(page);
+    await noOverflow(page);
+    await page.getByRole("button", { name: "Confirm archive" }).click();
+    await expect(
+      page.getByText(
+        "Account archived. Historical transactions keep their account label.",
+      ),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: `Archive ${categoryName}`, exact: true })
+      .click();
+    await expect(
+      page.getByText("Category archived.", { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    const history =
+      width < 1024
+        ? page.getByRole("list", { name: "Transaction cards" })
+        : page.getByRole("table", { name: "Transaction history" });
+    await expect(
+      history.getByText("Synthetic renamed account", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(
+      history.getByText(categoryName, { exact: true }).first(),
+    ).toBeVisible();
+    await expect(history).toContainText("Synthetic merchant");
+    await expect(history).toContainText("Synthetic corrected merchant");
+    await page
+      .getByRole("button", { name: "Add transaction", exact: true })
+      .click();
+    const editor = page.getByRole("dialog", {
+      name: "Add transaction",
+      exact: true,
+    });
+    await expect(
+      editor
+        .getByLabel("Account", { exact: true })
+        .locator(`option[value="${accountId}"]`),
+    ).toHaveCount(0);
+    await expect(
+      editor
+        .getByLabel("Category", { exact: true })
+        .locator(`option[value="${categoryId}"]`),
+    ).toHaveCount(0);
+    await noOverflow(page);
+    expect(api.unexpected).toEqual([]);
+  });
+}
 async function accessibility(page: import("@playwright/test").Page) {
   await page.addScriptTag({ content: axeSource });
   const results = await page.evaluate(async () => {
@@ -108,6 +203,13 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
       ).toBeVisible();
       await expect(list.getByText("2026-10-11", { exact: true })).toBeVisible();
       await reachable(page.getByLabel("Quick Entry", { exact: true }), page);
+      if (width < 768) {
+        await page.getByRole("button", { name: "Open filters" }).click();
+        await expect(
+          page.getByRole("dialog", { name: "Filter transactions" }),
+        ).toBeVisible();
+        await accessibility(page);
+      }
       for (const label of [
         "Filter account",
         "Filter type",
@@ -115,17 +217,24 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
         "Filter currency",
         "From date",
         "To date",
+        "Search merchant or note",
       ]) {
         await reachable(page.getByLabel(label), page);
       }
-      await page.getByLabel("Filter account").selectOption("synthetic-account");
-      await expect(page).toHaveURL(/accountId=synthetic-account/);
+      await page.getByLabel("Filter account").selectOption(accountId);
+      await expect(page).toHaveURL(new RegExp(`accountId=${accountId}`));
       await expect
         .poll(() =>
-          api.reads.some((url) => url.includes("accountId=synthetic-account")),
+          api.reads.some((url) => url.includes(`accountId=${accountId}`)),
         )
         .toBe(true);
       await page.getByRole("button", { name: "Clear filters" }).click();
+      if (width < 768) {
+        await page.keyboard.press("Escape");
+        await expect(
+          page.getByRole("button", { name: "Open filters" }),
+        ).toBeFocused();
+      }
       const add = page.getByRole("button", {
         name: "Add transaction",
         exact: true,
@@ -262,13 +371,14 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
       expect(
         api.writes.find((write) => write.path === "/api/transactions")!.body,
       ).toEqual({
-        accountId: "synthetic-account",
-        categoryId: "synthetic-category",
+        accountId,
+        categoryId,
         transactionType: "expense",
         amount: "18.75",
         currency: "THB",
         occurredOn: "2026-10-11",
         note: "Synthetic corrected merchant",
+        merchant: "Synthetic merchant",
       });
       expect(api.unexpected).toEqual([]);
       await noOverflow(page);

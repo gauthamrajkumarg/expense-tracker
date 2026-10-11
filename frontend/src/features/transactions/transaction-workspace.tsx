@@ -16,8 +16,9 @@ import { TransactionFilters, useTransactionUrl } from "./transaction-filters";
 import { TransactionForm } from "./transaction-form";
 import { TransactionList } from "./transaction-list";
 import { QuickEntry } from "./quick-entry";
+import { LedgerSummaries } from "./ledger-summaries";
 import type { Transaction, TransactionPage } from "./types";
-export function TransactionWorkspace() {
+export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
   const { search, query, navigate } = useTransactionUrl();
   const [references, setReferences] = useState<{
     accounts: Account[];
@@ -55,7 +56,7 @@ export function TransactionWorkspace() {
   }, []);
   useEffect(() => {
     let live = true;
-    Promise.all([ledgerApi.accounts(), ledgerApi.categories()])
+    Promise.all([ledgerApi.accounts(true), ledgerApi.categories(true)])
       .then(([accounts, categories]) => {
         if (live) {
           setReferences({ accounts, categories });
@@ -68,7 +69,7 @@ export function TransactionWorkspace() {
     return () => {
       live = false;
     };
-  }, [referenceAttempt]);
+  }, [referenceAttempt, revision]);
   useEffect(() => {
     const controller = new AbortController();
     transactionApi
@@ -159,15 +160,18 @@ export function TransactionWorkspace() {
         </Button>
       </div>
       <QuickEntry
+        accounts={references?.accounts}
         disabled={!references || editor !== null || deleting !== null}
         onSaved={() => {
           if (query.cursor) navigate({ cursor: "" }, false);
           refresh("Transaction saved.");
         }}
       />
+      <LedgerSummaries revision={`${attempt}:${revision}`} />
       {references && (
         <TransactionFilters
           query={query}
+          errors={error?.fields}
           {...references}
           onChange={(changes) => {
             setNotice("");
@@ -199,7 +203,11 @@ export function TransactionWorkspace() {
       )}
       {error && (
         <>
-          <FormSummary>{error.message}</FormSummary>
+          <FormSummary>
+            {error.status === 400
+              ? `Review your filters. ${Object.values(error.fields).flat().join(" ") || "Check the date range and search, or clear filters to start again."}`
+              : error.message}
+          </FormSummary>
           {error.status === 401 ? (
             <Button asChild>
               <a href="/auth/login">Sign in again</a>
@@ -305,6 +313,7 @@ export function TransactionWorkspace() {
               className="break-all"
             />
             {deleting.note && <p>{deleting.note}</p>}
+            {deleting.merchant && <p>Merchant: {deleting.merchant}</p>}
             {deleteError && (
               <FormSummary>
                 {deleteError.message}

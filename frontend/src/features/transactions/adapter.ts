@@ -36,11 +36,20 @@ const options = (signal?: AbortSignal) => ({
     : AbortSignal.timeout(20_000),
 });
 export const transactionApi = {
-  interpret: (text: string, signal?: AbortSignal) =>
+  summary: (signal?: AbortSignal) =>
+    read(apiClient.GET("/api/transactions/summary", options(signal))),
+  interpret: (
+    text: string,
+    signal?: AbortSignal,
+    context: Omit<
+      components["schemas"]["InterpretTransactionRequest"],
+      "text"
+    > = {},
+  ) =>
     read(
       apiClient.POST("/api/transactions/interpret", {
         ...options(signal),
-        body: { text },
+        body: { text, ...context },
       }),
     ),
   list: (query: TransactionQuery, signal?: AbortSignal) =>

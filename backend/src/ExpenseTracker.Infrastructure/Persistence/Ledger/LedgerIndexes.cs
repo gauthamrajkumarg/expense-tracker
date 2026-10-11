@@ -90,7 +90,8 @@ public sealed class LedgerIndexes(IMongoDatabase database)
         return
         [
             new(keys.Ascending(t => t.IsDeleted).Descending(t => t.OccurredOn).Descending(t => t.Id), new CreateIndexOptions { Name = "transaction_owner_live_date_id", Collation = Collation.Simple }),
-            new(keys.Ascending(t => t.CategoryId), new CreateIndexOptions { Name = "transaction_owner_category_history", Collation = Collation.Simple }),
+            new(keys.Ascending(t => t.CategoryId).Descending(t => t.OccurredOn), new CreateIndexOptions { Name = "transaction_owner_category_date", Collation = Collation.Simple }),
+            new(keys.Ascending(t => t.NormalizedMerchant).Descending(t => t.OccurredOn).Descending(t => t.Id), new CreateIndexOptions { Name = "transaction_owner_merchant_date_id", Collation = Collation.Simple }),
             new(keys.Ascending(t => t.AccountId).Ascending(t => t.IsDeleted).Descending(t => t.OccurredOn).Descending(t => t.Id), new CreateIndexOptions { Name = "transaction_owner_account_live_date_id", Collation = Collation.Simple })
         ];
     }
