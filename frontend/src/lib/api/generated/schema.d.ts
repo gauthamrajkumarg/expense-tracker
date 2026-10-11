@@ -20,6 +20,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/transactions/interpret": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["InterpretTransaction"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/status": {
     parameters: {
       query?: never;
@@ -196,6 +212,12 @@ export interface components {
       note?: null | string;
       currency?: null | string;
     };
+    DraftFieldOfstring: {
+      value: null | string;
+      source: string;
+      confidence: string;
+      warning?: null | string;
+    };
     FinancialAccountResponse: {
       /** Format: uuid */
       id: string;
@@ -222,6 +244,9 @@ export interface components {
         [key: string]: string[];
       };
     };
+    InterpretTransactionRequest: {
+      text: string;
+    };
     ProblemDetails: {
       type?: null | string;
       title?: null | string;
@@ -229,6 +254,18 @@ export interface components {
       status?: null | number | string;
       detail?: null | string;
       instance?: null | string;
+    };
+    TransactionDraft: {
+      amount: components["schemas"]["DraftFieldOfstring"];
+      currency: components["schemas"]["DraftFieldOfstring"];
+      transactionType: components["schemas"]["DraftFieldOfstring"];
+      occurredOn: components["schemas"]["DraftFieldOfstring"];
+      accountId: components["schemas"]["DraftFieldOfstring"];
+      categoryId: components["schemas"]["DraftFieldOfstring"];
+      merchant: components["schemas"]["DraftFieldOfstring"];
+      requiresReview: boolean;
+      unsupported: boolean;
+      warnings: string[];
     };
     TransactionPageResponse: {
       items: components["schemas"]["TransactionResponse"][];
@@ -338,6 +375,75 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  InterpretTransaction: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InterpretTransactionRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransactionDraft"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Unsupported Media Type */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
       };
       /** @description Service Unavailable */
       503: {

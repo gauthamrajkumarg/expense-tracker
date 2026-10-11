@@ -15,6 +15,7 @@ import { transactionApi } from "./adapter";
 import { TransactionFilters, useTransactionUrl } from "./transaction-filters";
 import { TransactionForm } from "./transaction-form";
 import { TransactionList } from "./transaction-list";
+import { QuickEntry } from "./quick-entry";
 import type { Transaction, TransactionPage } from "./types";
 export function TransactionWorkspace() {
   const { search, query, navigate } = useTransactionUrl();
@@ -157,6 +158,13 @@ export function TransactionWorkspace() {
           Add transaction
         </Button>
       </div>
+      <QuickEntry
+        disabled={!references || editor !== null || deleting !== null}
+        onSaved={() => {
+          if (query.cursor) navigate({ cursor: "" }, false);
+          refresh("Transaction saved.");
+        }}
+      />
       {references && (
         <TransactionFilters
           query={query}

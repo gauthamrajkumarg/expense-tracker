@@ -1,0 +1,152 @@
+"use client";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, FormSummary } from "@/components/ui/field";
+import { Sheet } from "@/components/ui/sheet";
+import { LedgerError } from "@/features/onboarding/adapter";
+import { transactionApi } from "./adapter";
+import { TransactionPreview } from "./transaction-preview";
+import type { InterpretationDraft, Transaction } from "./types";
+
+export function QuickEntry({
+  disabled = false,
+  onSaved,
+}: {
+  disabled?: boolean;
+  onSaved: (transaction: Transaction) => void;
+}) {
+  const [text, setText] = useState("");
+  const [draft, setDraft] = useState<InterpretationDraft | null>(null);
+  const [error, setError] = useState<LedgerError | null>(null);
+  const [pending, setPending] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const active = useRef<AbortController | null>(null);
+  const mounted = useRef(false);
+  const id = useId();
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      active.current?.abort();
+    };
+  }, []);
+  useEffect(() => {
+    if (disabled) active.current?.abort();
+  }, [disabled]);
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        event.key.toLowerCase() === "q" &&
+        !disabled &&
+        !draft
+      ) {
+        event.preventDefault();
+        input.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [disabled, draft]);
+  async function interpret(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (active.current || disabled || !text.trim()) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setPending(true);
+    setError(null);
+    try {
+      const result = await transactionApi.interpret(text, controller.signal);
+      if (!controller.signal.aborted) setDraft(result);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setError(error as LedgerError);
+        input.current?.focus();
+      }
+    } finally {
+      active.current = null;
+      if (mounted.current) {
+        setPending(false);
+      }
+    }
+  }
+  return (
+    <section
+      aria-label="Quick Entry capture"
+      className="border-primary bg-card min-w-0 rounded-2xl border-2 p-4 sm:p-6"
+    >
+      <form
+        onSubmit={(event) => void interpret(event)}
+        className="min-w-0 space-y-3"
+        aria-busy={pending}
+      >
+        <Field
+          id={`${id}-text`}
+          label="Quick Entry"
+          hint="Focus with Alt+Q. Example: spent 12.50 THB at Cafe on 2026-10-06. Always review before saving."
+        >
+          <Input
+            ref={input}
+            name="quickEntry"
+            value={text}
+            maxLength={500}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={disabled || pending || draft !== null}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </Field>
+        <Button
+          type="submit"
+          disabled={disabled || pending || !text.trim()}
+          className="w-full sm:w-auto"
+        >
+          {pending ? "Preparing review…" : "Review entry"}
+        </Button>
+        <p className="text-muted-foreground text-sm">
+          Enter one positive amount, an ISO currency or € / £ / ₹ / ฿, and an
+          ISO date. Use Add transaction for manual entry.
+        </p>
+        {error && (
+          <FormSummary>
+            {error.status === 429
+              ? "Quick Entry is busy. Wait a minute or use Add transaction. Your text is still here."
+              : error.message}
+            {error.status === 401 && (
+              <a href="/auth/login" className="block min-h-11 p-3">
+                Sign in again
+              </a>
+            )}
+          </FormSummary>
+        )}
+      </form>
+      <Sheet
+        open={draft !== null}
+        onOpenChange={(open) => {
+          if (!open) setDraft(null);
+        }}
+        title="Review Quick Entry"
+        description="Edit the suggested fields, then explicitly confirm and save. Your source text stays here if you close."
+        dismissible={!saving}
+        returnFocus={input}
+      >
+        {draft && (
+          <TransactionPreview
+            draft={draft}
+            onPendingChange={setSaving}
+            onSaved={(transaction) => {
+              setDraft(null);
+              setSaving(false);
+              setText("");
+              onSaved(transaction);
+            }}
+          />
+        )}
+      </Sheet>
+    </section>
+  );
+}

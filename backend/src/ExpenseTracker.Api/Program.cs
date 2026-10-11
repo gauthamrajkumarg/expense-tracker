@@ -16,6 +16,7 @@ builder.AddServiceDefaults();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddAccountSessionRateLimiting();
+builder.Services.AddTransactionInterpretation();
 // Dedicated transport: no redirects, retries, credential logging or cached readiness.
 builder.Services.AddSingleton(services => new AuthenticationReadinessHealthCheck(
     new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
@@ -59,6 +60,7 @@ app.MapUserProfileEndpoints();
 app.MapFinancialAccountEndpoints();
 app.MapCategoryEndpoints();
 app.MapTransactionEndpoints();
+app.MapTransactionInterpretEndpoints();
 app.MapGet("/api/status", () => TypedResults.Ok(new ApiStatusResponse("ExpenseTracker.Api", "running")))
     .WithName("GetApiStatus")
     .Produces<ApiStatusResponse>(StatusCodes.Status200OK, "application/json");

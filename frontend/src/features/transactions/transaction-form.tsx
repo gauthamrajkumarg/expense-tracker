@@ -27,6 +27,7 @@ export function TransactionForm({
   accounts: suppliedAccounts,
   categories: suppliedCategories,
   onPendingChange,
+  captureReview = false,
 }: {
   initialDraft?: TransactionDraft;
   mode: "create" | "edit";
@@ -34,6 +35,7 @@ export function TransactionForm({
   accounts?: Account[];
   categories?: Category[];
   onPendingChange?: (pending: boolean) => void;
+  captureReview?: boolean;
 }) {
   const [value, setValue] = useState<NewTransaction>(() => ({
     accountId: initialDraft?.accountId ?? "",
@@ -44,6 +46,9 @@ export function TransactionForm({
     note: initialDraft?.note ?? "",
   }));
   const [version, setVersion] = useState(initialDraft?.version);
+  const [captureCurrency, setCaptureCurrency] = useState(
+    initialDraft?.currency,
+  );
   const [references, setReferences] = useState<{
     accounts: Account[];
     categories: Category[];
@@ -135,7 +140,7 @@ export function TransactionForm({
       const body = {
         ...value,
         currency:
-          (mode === "create" ? initialDraft?.currency : undefined) ??
+          (mode === "create" ? captureCurrency : undefined) ??
           selected?.currency,
       };
       const saved =
@@ -196,6 +201,14 @@ export function TransactionForm({
       ref={form}
       noValidate
       onSubmit={(event) => void submit(event)}
+      onKeyDown={(event) => {
+        if (
+          captureReview &&
+          event.key === "Enter" &&
+          event.target instanceof HTMLInputElement
+        )
+          event.preventDefault();
+      }}
       className="min-w-0 space-y-5"
       aria-busy={pending}
     >
@@ -228,6 +241,7 @@ export function TransactionForm({
         >
           <Select
             name="transactionType"
+            required
             value={value.transactionType}
             onChange={(event) =>
               setValue({
@@ -237,6 +251,7 @@ export function TransactionForm({
               })
             }
           >
+            <option value="">Choose a type</option>
             <option value="expense">Expense</option>
             <option value="income">Income</option>
           </Select>
@@ -273,9 +288,10 @@ export function TransactionForm({
             name="accountId"
             required
             value={value.accountId}
-            onChange={(event) =>
-              setValue({ ...value, accountId: event.target.value })
-            }
+            onChange={(event) => {
+              setValue({ ...value, accountId: event.target.value });
+              if (captureReview) setCaptureCurrency(undefined);
+            }}
           >
             <option value="">Choose an account</option>
             {accounts.map((account) => (
@@ -288,9 +304,9 @@ export function TransactionForm({
         <p className="financial-number font-semibold">
           Account currency: {selected?.currency ?? "Choose an account"}
         </p>
-        {mode === "create" && initialDraft?.currency && (
+        {mode === "create" && captureCurrency && (
           <p className="text-muted-foreground text-sm">
-            Capture currency hint: {initialDraft.currency}. The selected account
+            Capture currency hint: {captureCurrency}. The selected account
             determines the saved currency; the server checks this hint.
           </p>
         )}
@@ -351,7 +367,9 @@ export function TransactionForm({
           ? "Saving…"
           : mode === "edit"
             ? "Save changes"
-            : "Save transaction"}
+            : captureReview
+              ? "Confirm and save transaction"
+              : "Save transaction"}
       </Button>
       <p role="status">{notice}</p>
     </form>
