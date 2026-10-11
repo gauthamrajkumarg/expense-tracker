@@ -27,6 +27,8 @@ public sealed class CategoryDocument
     public DateTime UpdatedAt { get; init; }
     [BsonElement("version")]
     public long Version { get; init; }
+    [BsonElement("referenceRevision")]
+    public long ReferenceRevision { get; init; }
 
     public static CategoryDocument FromDomain(Category category) => new()
     {

@@ -6,7 +6,7 @@ using MongoDB.Driver;
 
 namespace ExpenseTracker.Infrastructure.Persistence.Ledger;
 
-public sealed class MongoFinancialAccountRepository(IMongoDatabase database, LedgerIndexes indexes) : IFinancialAccountRepository
+public sealed class MongoFinancialAccountRepository(IMongoDatabase database, LedgerIndexes indexes, MongoLedgerSession session) : IFinancialAccountRepository
 {
     private readonly IMongoCollection<FinancialAccountDocument> accounts = database.GetCollection<FinancialAccountDocument>("financialAccounts");
 
@@ -15,7 +15,7 @@ public sealed class MongoFinancialAccountRepository(IMongoDatabase database, Led
         await indexes.EnsureAsync(cancellationToken);
         var filter = OwnerFilter(owner);
         if (!includeArchived) filter &= Builders<FinancialAccountDocument>.Filter.Eq(a => a.Status, "active");
-        var documents = await accounts.Find(filter, new FindOptions { Collation = Collation.Simple })
+        var documents = await accounts.FindLedger(session, filter)
             .SortBy(a => a.NormalizedName).ThenBy(a => a.Id).ToListAsync(cancellationToken);
         return documents.Select(a => a.ToDomain()).ToArray();
     }
@@ -23,8 +23,8 @@ public sealed class MongoFinancialAccountRepository(IMongoDatabase database, Led
     public async Task<FinancialAccount?> FindAsync(UserIdentity owner, Guid id, CancellationToken cancellationToken)
     {
         await indexes.EnsureAsync(cancellationToken);
-        var document = await accounts.Find(OwnerFilter(owner) & Builders<FinancialAccountDocument>.Filter.Eq(a => a.Id, id.ToString("D")),
-            new FindOptions { Collation = Collation.Simple }).FirstOrDefaultAsync(cancellationToken);
+        var document = await accounts.FindLedger(session, OwnerFilter(owner) & Builders<FinancialAccountDocument>.Filter.Eq(a => a.Id, id.ToString("D")))
+            .FirstOrDefaultAsync(cancellationToken);
         return document?.ToDomain();
     }
 
@@ -32,7 +32,7 @@ public sealed class MongoFinancialAccountRepository(IMongoDatabase database, Led
     {
         EnsureOwner(owner, account);
         await indexes.EnsureAsync(cancellationToken);
-        try { await accounts.InsertOneAsync(FinancialAccountDocument.FromDomain(account), cancellationToken: cancellationToken); }
+        try { await accounts.InsertOneAsync(session.Require(), FinancialAccountDocument.FromDomain(account), cancellationToken: cancellationToken); }
         catch (MongoWriteException error) when (error.WriteError.Category == ServerErrorCategory.DuplicateKey)
         { throw new LedgerConflictException("An active account with this name already exists."); }
     }
@@ -45,7 +45,7 @@ public sealed class MongoFinancialAccountRepository(IMongoDatabase database, Led
         await indexes.EnsureAsync(cancellationToken);
         try
         {
-            var result = await accounts.ReplaceOneAsync(UpdateFilter(owner, account.Id, expectedVersion),
+            var result = await accounts.ReplaceOneAsync(session.Require(), UpdateFilter(owner, account.Id, expectedVersion),
                 FinancialAccountDocument.FromDomain(account), new ReplaceOptions { Collation = Collation.Simple }, cancellationToken);
             return result.MatchedCount == 1;
         }

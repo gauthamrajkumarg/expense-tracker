@@ -1,1 +1,2 @@
 frontend/src/lib/api/generated/schema.d.ts text eol=lf
+deploy/mongodb/*.sh text eol=lf

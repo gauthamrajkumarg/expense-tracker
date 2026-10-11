@@ -17,7 +17,7 @@ public sealed class LedgerServiceTests
     public async Task Account_service_uses_clock_and_never_exposes_other_issuer_resources()
     {
         var clock = new FixedClock();
-        var service = new FinancialAccountService(new InMemoryFinancialAccountRepository(), clock);
+        var service = new FinancialAccountService(new InMemoryFinancialAccountRepository(), clock, new InMemoryLedgerWriteCoordinator());
         var created = await service.CreateAsync(Owner, new(" Wallet ", "cash", "usd", "-1.0000000000000000001"), default);
         Assert.Equal(clock.GetUtcNow(), created.CreatedAt);
         Assert.Equal(-1.0000000000000000001m, created.OpeningBalance.Value);
@@ -31,7 +31,7 @@ public sealed class LedgerServiceTests
     public async Task Category_service_checks_authoritative_usage_before_type_changes()
     {
         var usage = new ReferencedCategoryUsage(Owner);
-        var service = new CategoryService(new InMemoryCategoryRepository(), usage, new FixedClock());
+        var service = new CategoryService(new InMemoryCategoryRepository(), usage, new FixedClock(), new InMemoryLedgerWriteCoordinator());
         var created = await service.CreateAsync(Owner, new("Food", "expense"), default);
         await Assert.ThrowsAsync<LedgerConflictException>(() => service.UpdateAsync(Owner, created.Id, new("Food", "income", 1), default));
         var current = await service.GetAsync(Owner, created.Id, default);
@@ -46,7 +46,7 @@ public sealed class LedgerServiceTests
     [InlineData("12.34000000000000000000000000001")]
     public async Task Opening_balances_that_would_round_are_rejected(string openingBalance)
     {
-        var service = new FinancialAccountService(new InMemoryFinancialAccountRepository(), new FixedClock());
+        var service = new FinancialAccountService(new InMemoryFinancialAccountRepository(), new FixedClock(), new InMemoryLedgerWriteCoordinator());
         await Assert.ThrowsAsync<DomainValidationException>(() => service.CreateAsync(Owner,
             new("Wallet", "cash", "USD", openingBalance), default));
         Assert.Empty(await service.ListAsync(Owner, false, default));
@@ -55,7 +55,7 @@ public sealed class LedgerServiceTests
     [Fact]
     public async Task Category_updates_and_archive_are_owner_scoped()
     {
-        var service = new CategoryService(new InMemoryCategoryRepository(), new UnusedCategoryUsage(), new FixedClock());
+        var service = new CategoryService(new InMemoryCategoryRepository(), new ReferencedCategoryUsage(Owner), new FixedClock(), new InMemoryLedgerWriteCoordinator());
         var created = await service.CreateAsync(Owner, new("Food", "expense"), default);
         await Assert.ThrowsAsync<LedgerNotFoundException>(() => service.GetAsync(Other, created.Id, default));
         await Assert.ThrowsAsync<LedgerNotFoundException>(() => service.UpdateAsync(Other, created.Id, new("Other", "income", 1), default));

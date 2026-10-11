@@ -21,6 +21,7 @@ public sealed class LedgerIndexes(IMongoDatabase database)
             var categories = database.GetCollection<CategoryDocument>("categories");
             await accounts.Indexes.CreateManyAsync(AccountIndexes(), cancellationToken);
             await categories.Indexes.CreateManyAsync(CategoryIndexes(), cancellationToken);
+            await database.GetCollection<TransactionDocument>("transactions").Indexes.CreateManyAsync(TransactionIndexes(), cancellationToken);
             foreach (var category in SystemCategories.All)
             {
                 var document = CategoryDocument.FromDomain(category);
@@ -80,6 +81,17 @@ public sealed class LedgerIndexes(IMongoDatabase database)
                 PartialFilterExpression = Builders<CategoryDocument>.Filter.Eq(c => c.Status, "active")
             }),
             new(keys.Ascending(c => c.Status).Ascending(c => c.NormalizedName), new CreateIndexOptions { Name = "category_owner_type_status_name", Collation = Collation.Simple })
+        ];
+    }
+
+    internal static CreateIndexModel<TransactionDocument>[] TransactionIndexes()
+    {
+        var keys = Builders<TransactionDocument>.IndexKeys.Ascending("owner.issuer").Ascending("owner.subject");
+        return
+        [
+            new(keys.Ascending(t => t.IsDeleted).Descending(t => t.OccurredOn).Descending(t => t.Id), new CreateIndexOptions { Name = "transaction_owner_live_date_id", Collation = Collation.Simple }),
+            new(keys.Ascending(t => t.CategoryId), new CreateIndexOptions { Name = "transaction_owner_category_history", Collation = Collation.Simple }),
+            new(keys.Ascending(t => t.AccountId).Ascending(t => t.IsDeleted).Descending(t => t.OccurredOn).Descending(t => t.Id), new CreateIndexOptions { Name = "transaction_owner_account_live_date_id", Collation = Collation.Simple })
         ];
     }
 }

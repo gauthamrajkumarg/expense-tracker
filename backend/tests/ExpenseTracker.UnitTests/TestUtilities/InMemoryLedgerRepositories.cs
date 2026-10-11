@@ -1,11 +1,74 @@
 using ExpenseTracker.Application.Accounts;
 using ExpenseTracker.Application.Categories;
 using ExpenseTracker.Application.Identity;
+using ExpenseTracker.Application.Ledger;
+using ExpenseTracker.Application.Transactions;
 using ExpenseTracker.Domain.Accounts;
 using ExpenseTracker.Domain.Categories;
 using ExpenseTracker.Domain.Common;
+using ExpenseTracker.Domain.Transactions;
 
 namespace ExpenseTracker.Testing;
+
+internal sealed class InMemoryLedgerWriteCoordinator : ILedgerWriteCoordinator
+{
+    private readonly SemaphoreSlim gate = new(1, 1);
+    public async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken);
+        try { return await operation(cancellationToken); }
+        finally { gate.Release(); }
+    }
+}
+
+internal sealed class InMemoryTransactionRepository(IFinancialAccountRepository accounts, ICategoryRepository categories) : ITransactionRepository
+{
+    private readonly Dictionary<Guid, FinancialTransaction> transactions = [];
+    private readonly object gate = new();
+    public Task<FinancialTransaction?> FindAsync(UserIdentity owner, Guid id, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate) return Task.FromResult(transactions.TryGetValue(id, out var t) && t.OwnerKey == Key(owner) && !t.IsDeleted ? t : null);
+    }
+    public Task<IReadOnlyList<FinancialTransaction>> ListAsync(UserIdentity owner, TransactionFilter filter, TransactionCursor? cursor, int limit, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate) return Task.FromResult<IReadOnlyList<FinancialTransaction>>(transactions.Values.Where(t => t.OwnerKey == Key(owner) && !t.IsDeleted &&
+            (filter.AccountId is null || t.AccountId == filter.AccountId) && (filter.CategoryId is null || t.CategoryId == filter.CategoryId) &&
+            (filter.TransactionType is null || t.TransactionType == filter.TransactionType) && (filter.Currency is null || t.Currency.Value == filter.Currency) &&
+            (filter.From is null || t.OccurredOn >= filter.From) && (filter.To is null || t.OccurredOn <= filter.To) &&
+            (cursor is null || cursor.IsAfter(t.OccurredOn, t.Id))).OrderByDescending(t => t.OccurredOn).ThenByDescending(t => t.Id.ToString("D"), StringComparer.Ordinal).Take(limit).ToArray());
+    }
+    public Task<bool> IsReferencedAsync(UserIdentity owner, Guid categoryId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate) return Task.FromResult(transactions.Values.Any(t => t.OwnerKey == Key(owner) && t.CategoryId == categoryId));
+    }
+    public async Task CreateAsync(UserIdentity owner, FinancialTransaction transaction, CancellationToken cancellationToken)
+    {
+        await Validate(owner, transaction, cancellationToken);
+        lock (gate) transactions.Add(transaction.Id, transaction);
+    }
+    public async Task<bool> TryUpdateAsync(UserIdentity owner, FinancialTransaction transaction, long expectedVersion, CancellationToken cancellationToken)
+    {
+        if (transaction.OwnerKey != Key(owner)) throw new InvalidOperationException("Owner mismatch.");
+        if (!transaction.IsDeleted) await Validate(owner, transaction, cancellationToken);
+        lock (gate)
+        {
+            if (!transactions.TryGetValue(transaction.Id, out var current) || current.OwnerKey != Key(owner) || current.IsDeleted || current.Version != expectedVersion) return false;
+            transactions[transaction.Id] = transaction; return true;
+        }
+    }
+    private async Task Validate(UserIdentity owner, FinancialTransaction transaction, CancellationToken ct)
+    {
+        if (transaction.OwnerKey != Key(owner)) throw new InvalidOperationException("Owner mismatch.");
+        var account = await accounts.FindAsync(owner, transaction.AccountId, ct) ?? throw new LedgerNotFoundException();
+        var category = await categories.FindAsync(owner, transaction.CategoryId, ct) ?? throw new LedgerNotFoundException();
+        if (account.Currency != transaction.Currency) throw new DomainValidationException("currency", "Currency must match the selected account.");
+        FinancialTransaction.Create(Key(owner), account, category, transaction.TransactionType, transaction.Amount, transaction.OccurredOn, transaction.Note, transaction.CreatedAt);
+    }
+    private static OwnerKey Key(UserIdentity owner) => OwnerKey.Create(owner.Issuer, owner.Subject);
+}
 
 internal sealed class InMemoryFinancialAccountRepository : IFinancialAccountRepository
 {

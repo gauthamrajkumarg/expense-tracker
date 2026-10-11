@@ -6,7 +6,7 @@ using MongoDB.Driver;
 
 namespace ExpenseTracker.Infrastructure.Persistence.Ledger;
 
-public sealed class MongoCategoryRepository(IMongoDatabase database, LedgerIndexes indexes) : ICategoryRepository
+public sealed class MongoCategoryRepository(IMongoDatabase database, LedgerIndexes indexes, MongoLedgerSession session) : ICategoryRepository
 {
     private readonly IMongoCollection<CategoryDocument> categories = database.GetCollection<CategoryDocument>("categories");
 
@@ -16,7 +16,7 @@ public sealed class MongoCategoryRepository(IMongoDatabase database, LedgerIndex
         var filter = VisibleFilter(owner);
         if (type is not null) filter &= Builders<CategoryDocument>.Filter.Eq(c => c.TransactionType, type);
         if (!includeArchived) filter &= Builders<CategoryDocument>.Filter.Eq(c => c.Status, "active");
-        var documents = await categories.Find(filter, new FindOptions { Collation = Collation.Simple })
+        var documents = await categories.FindLedger(session, filter)
             .SortBy(c => c.TransactionType).ThenBy(c => c.NormalizedName).ThenBy(c => c.Id).ToListAsync(cancellationToken);
         return documents.Select(c => c.ToDomain()).ToArray();
     }
@@ -24,8 +24,8 @@ public sealed class MongoCategoryRepository(IMongoDatabase database, LedgerIndex
     public async Task<Category?> FindAsync(UserIdentity owner, Guid id, CancellationToken cancellationToken)
     {
         await indexes.EnsureAsync(cancellationToken);
-        var document = await categories.Find(VisibleFilter(owner) & Builders<CategoryDocument>.Filter.Eq(c => c.Id, id.ToString("D")),
-            new FindOptions { Collation = Collation.Simple }).FirstOrDefaultAsync(cancellationToken);
+        var document = await categories.FindLedger(session, VisibleFilter(owner) & Builders<CategoryDocument>.Filter.Eq(c => c.Id, id.ToString("D")))
+            .FirstOrDefaultAsync(cancellationToken);
         return document?.ToDomain();
     }
 
@@ -33,7 +33,7 @@ public sealed class MongoCategoryRepository(IMongoDatabase database, LedgerIndex
     {
         EnsureOwner(owner, category);
         await indexes.EnsureAsync(cancellationToken);
-        try { await categories.InsertOneAsync(CategoryDocument.FromDomain(category), cancellationToken: cancellationToken); }
+        try { await categories.InsertOneAsync(session.Require(), CategoryDocument.FromDomain(category), cancellationToken: cancellationToken); }
         catch (MongoWriteException error) when (error.WriteError.Category == ServerErrorCategory.DuplicateKey)
         { throw new LedgerConflictException("An active category with this name and type already exists."); }
     }
@@ -46,7 +46,7 @@ public sealed class MongoCategoryRepository(IMongoDatabase database, LedgerIndex
         await indexes.EnsureAsync(cancellationToken);
         try
         {
-            var result = await categories.ReplaceOneAsync(UpdateFilter(owner, category.Id, expectedVersion),
+            var result = await categories.ReplaceOneAsync(session.Require(), UpdateFilter(owner, category.Id, expectedVersion),
                 CategoryDocument.FromDomain(category), new ReplaceOptions { Collation = Collation.Simple }, cancellationToken);
             return result.MatchedCount == 1;
         }

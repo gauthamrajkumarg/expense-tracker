@@ -128,9 +128,50 @@ indexes and seeds system categories by stable ID with `$setOnInsert`. It runs
 lazily on the first repository call, so contract generation needs no Mongo server.
 Default tests replace both repositories with owner-scoped doubles.
 
-`Application/Categories/ICategoryUsage` is the transaction integration seam.
-Before changing a category's type, the service asks whether the authenticated
-owner has any historical reference. Task 2 registers `UnusedCategoryUsage`
-because transactions are not yet implemented. The transaction slice must replace
-that registration with its authoritative owner-scoped lookup, including deleted
-history, and coordinate concurrent category edits and transaction writes.
+`Application/Categories/ICategoryUsage` reads authoritative transaction history,
+including deleted transactions, before a category type change.
+
+## Transactions
+
+Authenticated `/api/transactions` supports POST, GET by ID, PATCH by ID, and
+DELETE by ID with `?version=1`. Delete returns `204` and preserves history;
+ordinary reads and lists omit deleted transactions. Cross-owner IDs return `404`.
+Create accepts `accountId`, `categoryId`, `transactionType` (`income`/`expense`),
+positive decimal string `amount`, user-local `occurredOn` (`YYYY-MM-DD`), and
+optional `note` (up to 1000 characters) and `currency` hint. Currency is copied
+from the selected active account; a mismatched hint returns `400`. PATCH accepts
+the same editable fields plus the current positive `version`; stale writes return
+`409`. It is a complete replacement of these editable fields, so null/omitted
+`note` clears the note. Active system categories and owned active personal
+categories are accepted only when their type matches.
+
+GET collection combines optional `accountId`, `categoryId`, `transactionType`,
+`currency`, `from`, and `to` filters. Date boundaries are inclusive. `limit`
+defaults to 50 and accepts 1–100. The response contains `items` and nullable
+`nextCursor`, ordered by descending calendar date then descending canonical GUID
+text. Pass the returned opaque URL-safe cursor with the same filters to continue;
+it contains only order keys. Each page independently scopes ownership. Pagination
+is a live keyset view; edits between requests may move items across page boundaries.
+
+Account/category/transaction mutations use `ILedgerWriteCoordinator` and Mongo
+multi-document transactions. Authoritative reference reads and reference-document
+writes prevent snapshot write skew with archive/type changes across API instances.
+The driver retries transient transaction conflicts and revalidates the winning
+reference state. Internal reference revisions do not alter public resource versions.
+Mongo **must be a replica set**: standalone Mongo cannot execute ledger writes.
+Compose and Aspire bootstrap a single-node `rs0` with private node authentication;
+both use `directConnection=true` for local/container addressing. This local topology
+provides atomicity, not production high availability. Existing development volumes
+are retained and initialized idempotently; node credentials stay in ignored settings.
+
+Default HTTP tests use repository doubles. Opt into real Mongo contracts from
+`backend/` against a disposable replica set:
+
+```sh
+LEDGER_LIVE_TESTS=1 LEDGER_MONGO_CONNECTION_STRING='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true' dotnet test tests/ExpenseTracker.IntegrationTests --filter FullyQualifiedName~LedgerMongoIntegrationTests
+```
+
+Supply authentication through private environment configuration when required.
+The live suite allocates uniquely named `ledger_contract_*` databases and removes
+only those test databases. Platform CI runs it in the Compose network after Mongo
+is healthy. Without `LEDGER_LIVE_TESTS=1`, every live ledger case reports a clear skip.

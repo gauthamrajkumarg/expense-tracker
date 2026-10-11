@@ -3,6 +3,8 @@ using ExpenseTracker.Application.Accounts;
 using ExpenseTracker.Application.Categories;
 using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Application.Profiles;
+using ExpenseTracker.Application.Ledger;
+using ExpenseTracker.Application.Transactions;
 using ExpenseTracker.Infrastructure.Identity;
 using ExpenseTracker.Infrastructure.Persistence;
 using ExpenseTracker.Infrastructure.Persistence.Ledger;
@@ -52,11 +54,16 @@ public static class DependencyInjection
         services.AddSingleton<IUserProfileRepository, MongoUserProfileRepository>();
         services.AddScoped<UserProfileService>();
         services.AddSingleton<LedgerIndexes>();
-        services.AddSingleton<IFinancialAccountRepository, MongoFinancialAccountRepository>();
-        services.AddSingleton<ICategoryRepository, MongoCategoryRepository>();
-        services.AddSingleton<ICategoryUsage, UnusedCategoryUsage>();
+        services.AddScoped<MongoLedgerSession>();
+        services.AddScoped<ILedgerWriteCoordinator, MongoLedgerWriteCoordinator>();
+        services.AddScoped<IFinancialAccountRepository, MongoFinancialAccountRepository>();
+        services.AddScoped<ICategoryRepository, MongoCategoryRepository>();
+        services.AddScoped<ITransactionRepository, MongoTransactionRepository>();
+        services.AddScoped<ICategoryUsage>(provider => provider.GetRequiredService<ITransactionRepository>());
         services.AddScoped<FinancialAccountService>();
         services.AddScoped<CategoryService>();
+        services.AddScoped<TransactionService>();
+        services.AddScoped<TransactionQueries>();
 
         services.AddOptions<KeycloakAdminOptions>()
             .Bind(configuration.GetSection("KeycloakAdmin"))

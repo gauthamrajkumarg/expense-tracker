@@ -29,6 +29,8 @@ public sealed class FinancialAccountDocument
     public DateTime UpdatedAt { get; init; }
     [BsonElement("version")]
     public long Version { get; init; }
+    [BsonElement("referenceRevision")]
+    public long ReferenceRevision { get; init; }
 
     public static FinancialAccountDocument FromDomain(FinancialAccount account) => new()
     {
