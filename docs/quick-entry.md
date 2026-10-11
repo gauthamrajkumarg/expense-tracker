@@ -15,6 +15,7 @@ One line, at most 500 characters, in this order:
 - One supported ISO currency code, before or after the amount, or the unambiguous symbols `€`, `£`, `₹`, `฿`. `$` and `¥` are always unsupported, including when another currency is also present.
 - Dates must be explicit valid ISO calendar dates. Missing dates stay blank. No relative-date, local-time, or timezone guess is made.
 - Merchant and reference names start with a Unicode letter and contain only letters, spaces, dots, apostrophes or hyphens. Digit-containing names require manual entry. The merchant is editable through the ordinary Note field.
+- Complete reserved ISO currency tokens or currency symbols in merchant/account/category tails are ambiguous and require manual entry, even if the amount already has a currency. Currency substrings inside longer names and ordinary non-currency three-letter words remain valid names.
 - Account/category clauses may appear in either order, once each. Names must match exactly, ignoring case, and identify a single eligible reference. Duplicate names stay unresolved.
 - The keyword, amount, currency, date and reference clauses can be missing: a partial draft requires the missing fields to be completed manually. Unknown remaining prose is unsupported.
 

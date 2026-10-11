@@ -16,6 +16,7 @@ public sealed class DeterministicTransactionDraftInterpreter(IFinancialAccountRe
     public const int MaximumTextLength = 500;
     private const string ReviewWarning = "Review this suggestion before saving.";
     private static readonly Regex UnsupportedOperations = Rule(@"\b(transfer|transfers|split|splits|refund|refunds|fee|fees|plus|minus|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|hundred|thousand)\b");
+    private static readonly Regex TailCurrencyTokens = Rule(@"(?<![\p{L}])[A-Z]{3}(?![\p{L}])|[€£₹฿$¥]");
     // Anchored, intentionally narrow grammar: no extraction from arbitrary prose or OCR.
     private static readonly Regex SingleTransaction = Rule(
         @"^\s*(?:(?<type>expense|spent|paid|income|earned|received|salary)\s*)?" +
@@ -35,6 +36,11 @@ public sealed class DeterministicTransactionDraftInterpreter(IFinancialAccountRe
         var match = SingleTransaction.Match(text);
         if (!match.Success || match.Groups["account"].Captures.Count > 1 || match.Groups["category"].Captures.Count > 1)
             return UnsupportedDraft();
+        // Optional name tails cannot hide another currency or override the amount's
+        // currency. Recognize only complete reserved tokens, not name substrings.
+        if (ContainsReservedCurrency(match.Groups["merchant"].Value)
+            || ContainsReservedCurrency(match.Groups["account"].Value)
+            || ContainsReservedCurrency(match.Groups["category"].Value)) return UnsupportedDraft();
 
         // Rule 1: exact decimal; comma is only a one/two-digit decimal separator.
         var amount = Unresolved("Enter a positive amount.");
@@ -134,6 +140,17 @@ public sealed class DeterministicTransactionDraftInterpreter(IFinancialAccountRe
         cancellationToken.ThrowIfCancellationRequested();
         return new(amount, currency, type, date, account, category, merchant, true, false,
             ["Review every field. Nothing is saved until you confirm."]);
+    }
+
+    private static bool ContainsReservedCurrency(string tail)
+    {
+        foreach (Match token in TailCurrencyTokens.Matches(tail))
+        {
+            if (token.Value.Length == 1) return true;
+            try { _ = CurrencyCode.Create(token.Value); return true; }
+            catch (DomainValidationException) { /* Ordinary three-letter name words remain valid. */ }
+        }
+        return false;
     }
 
     private static Regex Rule(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,

@@ -136,7 +136,21 @@ public sealed class TransactionDraftInterpreterTests(ITestOutputHelper output)
             ("double-symbol", "spent $12 USD"),
             ("date-like-amount", "spent 2026/10/06 THB"),
             ("ocr-decimal", "spent l2.50 THB"),
-            ("duplicate-code", "spent THB 12 THB")
+            ("duplicate-code", "spent THB 12 THB"),
+            ("merchant-tail-iso", "spent 12 THB at Cafe USD"),
+            ("merchant-tail-iso-dated", "spent 12 THB at Cafe USD on 2026-10-06 account: Wallet category: Dining"),
+            ("merchant-tail-lowercase", "spent 12 THB at Cafe usd on 2026-10-06"),
+            ("merchant-middle-iso", "spent 12 THB at USD Cafe"),
+            ("merchant-tail-repeat", "spent 12 THB at Cafe THB"),
+            ("merchant-tail-euro", "spent 12 THB at Cafe €"),
+            ("merchant-tail-dollar", "spent 12 THB at Cafe $"),
+            ("account-tail-iso", "spent 12 THB on 2026-10-06 account: Wallet USD category: Dining"),
+            ("category-tail-iso", "spent 12 THB on 2026-10-06 account: Wallet category: Dining USD"),
+            ("account-middle-iso", "spent 12 THB account: USD Wallet"),
+            ("category-tail-lowercase", "spent 12 THB category: Dining eur"),
+            ("account-tail-symbol", "spent 12 THB account: Wallet ¥"),
+            ("category-tail-symbol", "spent 12 THB category: Dining £"),
+            ("merchant-tail-default", "spent 12 at Cafe USD")
         };
         foreach (var (label, text) in corpus)
         {
@@ -174,6 +188,25 @@ public sealed class TransactionDraftInterpreterTests(ITestOutputHelper output)
         var duplicate = Category.Create(Key(Owner), "Food", "expense", Now); await fixture.Categories.CreateAsync(Owner, duplicate, default);
         var named = await fixture.Interpreter.InterpretAsync(Owner, new("spent 12 THB category: Food"), default);
         Assert.Null(named.CategoryId.Value); Assert.Equal("unresolved", named.CategoryId.Source);
+    }
+
+    [Fact]
+    public async Task Legitimate_merchant_names_are_not_mistaken_for_currency_substrings_or_unknown_three_letter_words()
+    {
+        var fixture = await Fixture.Create();
+        foreach (var (label, merchant) in new[]
+        {
+            ("three-letter-words", "Tea Bar"), ("currency-prefix-in-name", "CADillac Cafe"),
+            ("currency-in-long-word", "EURopean Cafe"), ("four-letter-word", "USDA Cafe"),
+            ("unicode-name", "Café de Paris"), ("apostrophe-name", "Joe's Coffee")
+        })
+        {
+            var draft = await fixture.Interpreter.InterpretAsync(Owner, new($"spent 12 THB at {merchant} on 2026-10-06"), default);
+            Assert.True(!draft.Unsupported && draft.RequiresReview, label + ": supported review");
+            Assert.True(draft.Amount.Value == "12" && draft.Currency.Value == "THB" && draft.Currency.Source == "explicit"
+                && draft.Currency.Confidence == "high" && draft.Merchant.Value == merchant, label + ": exact values");
+            output.WriteLine("{0}: supported merchant 1/1", label);
+        }
     }
 
     private static OwnerKey Key(UserIdentity owner) => OwnerKey.Create(owner.Issuer, owner.Subject);

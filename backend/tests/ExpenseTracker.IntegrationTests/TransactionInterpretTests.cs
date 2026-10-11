@@ -77,6 +77,28 @@ public sealed class TransactionInterpretTests
     }
 
     [Fact]
+    public async Task Currency_tokens_in_optional_tails_are_unsupported_and_never_create()
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory.CreateClient());
+        foreach (var text in new[]
+        {
+            "spent 12 THB at Cafe USD on 2026-10-06 account: Wallet category: Dining",
+            "spent 12 THB account: Wallet USD", "spent 12 THB category: Dining EUR",
+            "spent 12 THB at Cafe €", "spent 12 THB account: Wallet ¥", "spent 12 THB category: Dining £"
+        })
+        {
+            using var result = await client.PostAsJsonAsync(Route, new { text });
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            var draft = await result.Content.ReadFromJsonAsync<TransactionDraft>();
+            Assert.True(draft!.RequiresReview); Assert.True(draft.Unsupported);
+            Assert.Null(draft.Currency.Value); Assert.Equal("unresolved", draft.Currency.Source); Assert.Equal("none", draft.Currency.Confidence);
+            Assert.NotNull(draft.Currency.Warning); Assert.Null(draft.AccountId.Value); Assert.Null(draft.CategoryId.Value);
+        }
+        using var list = await client.GetAsync("/api/transactions"); using var json = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+        Assert.Empty(json.RootElement.GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
     public async Task Rate_limit_is_independent_per_owner_and_does_not_limit_manual_creation_routes()
     {
         using var factory = new TestApiFactory(); using var client = Client(factory.CreateClient());
