@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Api.Authentication;
 using ExpenseTracker.Application.Profiles;
+using ExpenseTracker.Application.Accounts;
+using ExpenseTracker.Application.Categories;
 using ExpenseTracker.Testing;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -63,6 +65,10 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<IUserProfileRepository>();
             services.AddSingleton<IUserProfileRepository>(new InMemoryUserProfileRepository());
+            services.RemoveAll<IFinancialAccountRepository>();
+            services.AddSingleton<IFinancialAccountRepository>(new InMemoryFinancialAccountRepository());
+            services.RemoveAll<ICategoryRepository>();
+            services.AddSingleton<ICategoryRepository>(new InMemoryCategoryRepository());
             services.RemoveAll<IDataStoreReadiness>();
             services.AddSingleton<IDataStoreReadiness>(new TestReadiness(readiness));
             services.RemoveAll<AuthenticationReadinessHealthCheck>();

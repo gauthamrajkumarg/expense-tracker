@@ -88,3 +88,49 @@ Updates compare owner, profile ID, and expected version atomically. Ordinary API
 tests use an in-memory repository and need no MongoDB service. BSON mapping and
 query filter tests provide the persistence test foundation; live Mongo verification
 is a separate check.
+
+## Accounts and categories
+
+Authenticated account and category endpoints use the same exact issuer/subject
+ownership boundary. Responses omit ownership keys; another owner's identifier
+returns the same `404` Problem Details as a missing identifier.
+
+- `GET /api/accounts` and `GET /api/categories?type=income|expense` list active resources.
+  Add `includeArchived=true` to include archived records. Categories also include four
+  immutable system defaults: Salary, Food, Other income, and Other expense.
+- `POST /api/accounts` accepts `name`, `type` (`cash` or `bank`), `currency`,
+  and `openingBalance`. Send the signed opening balance as a decimal **string**
+  (for example `"-12.3400000000000000001"`) to retain precision across JavaScript
+  clients. Unsupported precision is rejected rather than rounded.
+- `POST /api/categories` accepts `name`, `transactionType` (`income` or `expense`),
+  and optional `icon`/`colorToken`. Presentation tokens are opaque, trimmed,
+  nonblank strings of at most 64 characters when supplied.
+- `GET /api/accounts/{accountId}` and `GET /api/categories/{categoryId}` return
+  an owned resource or a visible system category, including its status and version.
+- `PATCH /api/accounts/{accountId}` accepts `name` and current `version`.
+  Type, currency, and opening balance remain fixed after creation.
+- `PATCH /api/categories/{categoryId}` accepts `name`, `transactionType`,
+  current `version`, and optional presentation tokens. Omitted/null update tokens
+  preserve the current values. A referenced category cannot change type.
+- `DELETE /api/accounts/{accountId}?version=1` and
+  `DELETE /api/categories/{categoryId}?version=1` archive an active personal
+  resource and return its updated representation. Archived resources cannot be
+  changed through these endpoints; no physical deletion occurs.
+
+Names retain trimmed display form and contain 1–100 characters. Active names
+are unique per owner after Unicode NFC and invariant uppercase normalization;
+category uniqueness additionally includes transaction type. Archived names may
+be reused. Invalid fields/unknown properties return `400`; duplicate names,
+stale versions, archived mutations, and system-default mutations return `409`.
+
+Mongo ledger initialization creates simple-collation lookup and partial unique
+indexes and seeds system categories by stable ID with `$setOnInsert`. It runs
+lazily on the first repository call, so contract generation needs no Mongo server.
+Default tests replace both repositories with owner-scoped doubles.
+
+`Application/Categories/ICategoryUsage` is the transaction integration seam.
+Before changing a category's type, the service asks whether the authenticated
+owner has any historical reference. Task 2 registers `UnusedCategoryUsage`
+because transactions are not yet implemented. The transaction slice must replace
+that registration with its authoritative owner-scoped lookup, including deleted
+history, and coordinate concurrent category edits and transaction writes.

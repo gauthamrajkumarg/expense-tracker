@@ -31,7 +31,9 @@ builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 
-app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/profile"), profile =>
+app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/profile")
+    || context.Request.Path.StartsWithSegments("/api/accounts")
+    || context.Request.Path.StartsWithSegments("/api/categories"), profile =>
 {
     profile.UseExceptionHandler(new ExceptionHandlerOptions
     {
@@ -53,6 +55,8 @@ if (app.Environment.IsDevelopment())
 app.MapDefaultEndpoints();
 app.MapAccountSessionEndpoints();
 app.MapUserProfileEndpoints();
+app.MapFinancialAccountEndpoints();
+app.MapCategoryEndpoints();
 app.MapGet("/api/status", () => TypedResults.Ok(new ApiStatusResponse("ExpenseTracker.Api", "running")))
     .WithName("GetApiStatus")
     .Produces<ApiStatusResponse>(StatusCodes.Status200OK, "application/json");

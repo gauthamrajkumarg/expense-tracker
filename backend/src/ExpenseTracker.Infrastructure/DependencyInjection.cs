@@ -1,8 +1,11 @@
 using ExpenseTracker.Application.Abstractions;
+using ExpenseTracker.Application.Accounts;
+using ExpenseTracker.Application.Categories;
 using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Application.Profiles;
 using ExpenseTracker.Infrastructure.Identity;
 using ExpenseTracker.Infrastructure.Persistence;
+using ExpenseTracker.Infrastructure.Persistence.Ledger;
 using ExpenseTracker.Infrastructure.Persistence.Profiles;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,6 +51,12 @@ public static class DependencyInjection
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
         services.AddSingleton<IUserProfileRepository, MongoUserProfileRepository>();
         services.AddScoped<UserProfileService>();
+        services.AddSingleton<LedgerIndexes>();
+        services.AddSingleton<IFinancialAccountRepository, MongoFinancialAccountRepository>();
+        services.AddSingleton<ICategoryRepository, MongoCategoryRepository>();
+        services.AddSingleton<ICategoryUsage, UnusedCategoryUsage>();
+        services.AddScoped<FinancialAccountService>();
+        services.AddScoped<CategoryService>();
 
         services.AddOptions<KeycloakAdminOptions>()
             .Bind(configuration.GetSection("KeycloakAdmin"))
