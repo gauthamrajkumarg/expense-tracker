@@ -6,6 +6,28 @@ import { account, installLedgerApi, profile } from "@/test/ledger-api";
 import { OnboardingFlow } from "./onboarding-flow";
 
 afterEach(() => vi.unstubAllGlobals());
+it("keeps profile homeCurrency errors on the profile field", async () => {
+  installLedgerApi(async (request) =>
+    request.method === "PUT"
+      ? Response.json(
+          { errors: { homeCurrency: ["Home currency is not supported."] } },
+          { status: 400 },
+        )
+      : undefined,
+  );
+  render(<OnboardingFlow />);
+  const user = await fillSetup();
+  await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  const homeCurrency = screen.getByRole("textbox", { name: "Home currency" });
+  await waitFor(() => expect(homeCurrency).toHaveFocus());
+  expect(homeCurrency).toHaveAttribute("aria-invalid", "true");
+  expect(homeCurrency).toHaveAccessibleDescription(
+    /Home currency is not supported\./,
+  );
+  expect(
+    screen.getByRole("textbox", { name: "Account currency" }),
+  ).toHaveAttribute("aria-invalid", "false");
+});
 it("reconciles a conflicting first-account creation against latest owned accounts", async () => {
   let accountExists = false;
   installLedgerApi(async (request) => {
@@ -245,7 +267,12 @@ it("preserves values and focuses the first server-invalid account field after pr
     }
     if (request.method === "POST")
       return Response.json(
-        { errors: { currency: ["Currency is not supported."] } },
+        {
+          errors: {
+            homeCurrency: ["Currency is not supported."],
+            openingBalance: ["Use a valid decimal amount."],
+          },
+        },
         { status: 400 },
       );
   });
@@ -264,6 +291,15 @@ it("preserves values and focuses the first server-invalid account field after pr
     "Everyday",
   );
   expect(screen.getByText("Currency is not supported.")).toBeInTheDocument();
+  expect(
+    screen.getByRole("textbox", { name: "Account currency" }),
+  ).toHaveAttribute("aria-invalid", "true");
+  expect(
+    screen.getByRole("textbox", { name: "Home currency" }),
+  ).toHaveAttribute("aria-invalid", "false");
+  expect(
+    screen.getByRole("textbox", { name: "Opening balance" }),
+  ).toHaveAccessibleDescription(/Use a valid decimal amount\./);
 });
 it("keeps typed values after transport failure and lets the user retry", async () => {
   let fail = true;

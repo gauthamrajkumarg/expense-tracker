@@ -54,8 +54,24 @@ export const ledgerApi = {
   categories: () => read(apiClient.GET("/api/categories", options())),
   updateProfile: (body: components["schemas"]["UpdateUserProfileRequest"]) =>
     read(apiClient.PUT("/api/profile", { ...options(), body })),
-  createAccount: (body: NewAccount) =>
-    read(apiClient.POST("/api/accounts", { ...options(), body })),
+  createAccount: async (body: NewAccount) => {
+    try {
+      return await read(
+        apiClient.POST("/api/accounts", { ...options(), body }),
+      );
+    } catch (error) {
+      // The backend's shared CurrencyCode reports homeCurrency, including for
+      // account creation. Present that account error on its currency control.
+      if (error instanceof LedgerError && error.fields.homeCurrency) {
+        const { homeCurrency, ...fields } = error.fields;
+        error.fields = {
+          ...fields,
+          currency: [...(fields.currency ?? []), ...homeCurrency],
+        };
+      }
+      throw error;
+    }
+  },
   createCategory: (body: NewCategory) =>
     read(apiClient.POST("/api/categories", { ...options(), body })),
   updateCategory: (
