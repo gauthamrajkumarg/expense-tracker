@@ -1,9 +1,12 @@
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Application.Identity;
+using ExpenseTracker.Application.Profiles;
 using ExpenseTracker.Infrastructure.Identity;
 using ExpenseTracker.Infrastructure.Persistence;
+using ExpenseTracker.Infrastructure.Persistence.Profiles;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using StackExchange.Redis;
@@ -42,6 +45,9 @@ public static class DependencyInjection
             return provider.GetRequiredService<IMongoClient>().GetDatabase(options.DatabaseName);
         });
         services.AddSingleton<IDataStoreReadiness, MongoDbReadiness>();
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddSingleton<IUserProfileRepository, MongoUserProfileRepository>();
+        services.AddScoped<UserProfileService>();
 
         services.AddOptions<KeycloakAdminOptions>()
             .Bind(configuration.GetSection("KeycloakAdmin"))

@@ -61,3 +61,30 @@ dotnet run --project backend/src/ExpenseTracker.Api
 ```
 
 The application validates MongoDB settings at startup and reports the missing key when a required value is blank. A successful `/alive` with failing `/health` means the process is running but the database is unavailable or authentication failed. Keep connection strings and other secrets out of logs and issue reports.
+
+## User profile
+
+Authenticated `GET /api/profile` atomically bootstraps the caller's profile. The initial
+profile has version `1` and nullable `displayName`, `email`, and `homeCurrency`. Identity
+is always the validated Keycloak issuer and subject; email is optional metadata and
+does not affect ownership. No ownership keys appear in the response.
+
+`PUT /api/profile` accepts only `displayName`, `homeCurrency`, and the current `version`:
+
+```json
+{ "displayName": "Gautham", "homeCurrency": "THB", "version": 1 }
+```
+
+The display name is trimmed and must contain 1–100 characters. Currency codes are
+normalized to uppercase and validated against the deterministic active ISO 4217
+currency/fund subset in `Domain/Money/CurrencyCode.cs`; historic, test, metal,
+no-currency and special accounting codes are excluded. A successful update returns
+the profile with its version advanced once. A stale version returns `409`; reload
+before retrying. Invalid fields and unknown request properties return `400`.
+Profile errors use Problem Details, and unauthenticated requests return `401`.
+
+Mongo stores one profile per exact issuer/subject pair using its unique `_id` index.
+Updates compare owner, profile ID, and expected version atomically. Ordinary API
+tests use an in-memory repository and need no MongoDB service. BSON mapping and
+query filter tests provide the persistence test foundation; live Mongo verification
+is a separate check.

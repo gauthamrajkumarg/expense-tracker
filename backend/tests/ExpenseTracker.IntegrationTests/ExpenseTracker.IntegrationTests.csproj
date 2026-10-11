@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/ExpenseTracker.Api/ExpenseTracker.Api.csproj" />
+    <Compile Include="../ExpenseTracker.UnitTests/TestUtilities/InMemoryUserProfileRepository.cs" Link="TestUtilities/InMemoryUserProfileRepository.cs" />
   </ItemGroup>
 </Project>
 

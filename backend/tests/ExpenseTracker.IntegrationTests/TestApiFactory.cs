@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Api.Authentication;
+using ExpenseTracker.Application.Profiles;
+using ExpenseTracker.Testing;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -59,6 +61,8 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         });
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<IUserProfileRepository>();
+            services.AddSingleton<IUserProfileRepository>(new InMemoryUserProfileRepository());
             services.RemoveAll<IDataStoreReadiness>();
             services.AddSingleton<IDataStoreReadiness>(new TestReadiness(readiness));
             services.RemoveAll<AuthenticationReadinessHealthCheck>();

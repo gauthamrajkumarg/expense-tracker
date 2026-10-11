@@ -27,9 +27,20 @@ builder.Services.AddHealthChecks()
         failureStatus: HealthStatus.Unhealthy,
         timeout: TimeSpan.FromSeconds(5));
 builder.Services.AddOpenApi();
+builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 
+app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/profile"), profile =>
+{
+    profile.UseExceptionHandler(new ExceptionHandlerOptions
+    {
+        StatusCodeSelector = error => error is BadHttpRequestException requestError
+            ? requestError.StatusCode : StatusCodes.Status500InternalServerError
+    });
+    profile.UseStatusCodePages(async status =>
+        await Results.Problem(statusCode: status.HttpContext.Response.StatusCode).ExecuteAsync(status.HttpContext));
+});
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -41,6 +52,7 @@ if (app.Environment.IsDevelopment())
 
 app.MapDefaultEndpoints();
 app.MapAccountSessionEndpoints();
+app.MapUserProfileEndpoints();
 app.MapGet("/api/status", () => TypedResults.Ok(new ApiStatusResponse("ExpenseTracker.Api", "running")))
     .WithName("GetApiStatus")
     .Produces<ApiStatusResponse>(StatusCodes.Status200OK, "application/json");

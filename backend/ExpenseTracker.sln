@@ -19,12 +19,18 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ExpenseTracker.AppHost", "s
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ExpenseTracker.AppHost.Tests", "tests\ExpenseTracker.AppHost.Tests\ExpenseTracker.AppHost.Tests.csproj", "{3021865C-F02B-4EA5-96B8-15B0A733FE2D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ExpenseTracker.UnitTests", "tests\ExpenseTracker.UnitTests\ExpenseTracker.UnitTests.csproj", "{65D88DCD-1179-4888-BABB-A0351EFB4569}"
+EndProject
 Global
   GlobalSection(SolutionConfigurationPlatforms) = preSolution
     Debug|Any CPU = Debug|Any CPU
     Release|Any CPU = Release|Any CPU
   EndGlobalSection
   GlobalSection(ProjectConfigurationPlatforms) = postSolution
+    {65D88DCD-1179-4888-BABB-A0351EFB4569}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {65D88DCD-1179-4888-BABB-A0351EFB4569}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {65D88DCD-1179-4888-BABB-A0351EFB4569}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {65D88DCD-1179-4888-BABB-A0351EFB4569}.Release|Any CPU.Build.0 = Release|Any CPU
     {A4E7B36E-3B58-4E1C-913F-26AC95B46D88}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
     {A4E7B36E-3B58-4E1C-913F-26AC95B46D88}.Debug|Any CPU.Build.0 = Debug|Any CPU
     {A4E7B36E-3B58-4E1C-913F-26AC95B46D88}.Release|Any CPU.ActiveCfg = Release|Any CPU
