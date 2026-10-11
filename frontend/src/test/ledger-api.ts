@@ -1,0 +1,84 @@
+import { vi } from "vitest";
+import type { components } from "@/lib/api/generated/schema";
+
+// Keep the generated client real; supply browser-relative Request behavior and
+// an external transport double because Node Request requires absolute URLs.
+vi.mock("@/lib/api/client", async () => {
+  const { default: createClient } = await import("openapi-fetch");
+  class BrowserRequest extends Request {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(new URL(String(input), "https://web.example"), init);
+    }
+  }
+  return {
+    apiClient: createClient({
+      baseUrl: "",
+      Request: BrowserRequest,
+      fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+        globalThis.fetch(input, init),
+    }),
+  };
+});
+
+export const profile: components["schemas"]["UserProfileResponse"] = {
+  id: "profile-1",
+  displayName: null,
+  email: "person@example.test",
+  homeCurrency: null,
+  createdAt: "2026-10-01T00:00:00Z",
+  updatedAt: "2026-10-01T00:00:00Z",
+  version: 1,
+};
+export const account: components["schemas"]["FinancialAccountResponse"] = {
+  id: "account-1",
+  name: "Everyday",
+  type: "bank",
+  currency: "THB",
+  openingBalance: "0",
+  status: "active",
+  createdAt: "2026-10-01T00:00:00Z",
+  updatedAt: "2026-10-01T00:00:00Z",
+  version: 1,
+};
+export const category: components["schemas"]["CategoryResponse"] = {
+  id: "category-1",
+  name: "Food",
+  transactionType: "expense",
+  icon: "utensils",
+  colorToken: "orange",
+  isSystemDefault: true,
+  status: "active",
+  createdAt: "2026-10-01T00:00:00Z",
+  updatedAt: "2026-10-01T00:00:00Z",
+  version: 1,
+};
+export function installLedgerApi(
+  handler?: (request: Request) => Promise<Response | undefined>,
+) {
+  class BrowserRequest extends Request {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(new URL(String(input), "https://web.example"), init);
+    }
+  }
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request =
+        input instanceof Request ? input : new BrowserRequest(input, init);
+      const override = await handler?.(request);
+      if (override) return override;
+      switch (new URL(request.url).pathname) {
+        case "/auth/session":
+          return Response.json({ authenticated: true });
+        case "/api/profile":
+          return Response.json(profile);
+        case "/api/accounts":
+          return Response.json([]);
+        case "/api/categories":
+          return Response.json([category]);
+        default:
+          throw new Error("Unexpected test endpoint");
+      }
+    },
+  );
+}

@@ -30,7 +30,9 @@ async function checkAccount(signal: AbortSignal): Promise<boolean> {
   return value.authenticated;
 }
 
-export function AccountMenu() {
+export function AccountMenu({
+  onAuthenticationChange,
+}: { onAuthenticationChange?: (authenticated: boolean) => void } = {}) {
   const [account, setAccount] = useState<AccountState>("checking");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +43,11 @@ export function AccountMenu() {
   const login = useRef<HTMLAnchorElement>(null);
   const summary = useRef<HTMLElement>(null);
   const shouldFocus = useRef(false);
+
+  useEffect(() => {
+    if (account !== "checking")
+      onAuthenticationChange?.(account === "signed-in");
+  }, [account, onAuthenticationChange]);
 
   useEffect(() => {
     let live = true;
@@ -221,7 +228,7 @@ export function AccountMenu() {
         <details className="group">
           <summary
             ref={summary}
-            className="focus-visible:ring-ring hover:bg-muted cursor-pointer rounded-xl px-3 py-2 text-sm font-semibold focus-visible:ring-2"
+            className="focus-visible:ring-ring hover:bg-muted min-h-11 min-w-11 cursor-pointer rounded-xl px-3 py-3 text-sm font-semibold focus-visible:ring-2"
           >
             Account
           </summary>

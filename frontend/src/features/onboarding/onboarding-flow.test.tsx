@@ -1,0 +1,344 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { axe } from "vitest-axe";
+import { afterEach, expect, it, vi } from "vitest";
+import { account, installLedgerApi, profile } from "@/test/ledger-api";
+import { OnboardingFlow } from "./onboarding-flow";
+
+afterEach(() => vi.unstubAllGlobals());
+it("reconciles a conflicting first-account creation against latest owned accounts", async () => {
+  let accountExists = false;
+  installLedgerApi(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (request.method === "PUT")
+      return Response.json({
+        ...profile,
+        displayName: "Sam",
+        homeCurrency: "THB",
+        version: 2,
+      });
+    if (request.method === "POST") {
+      accountExists = true;
+      return Response.json({}, { status: 409 });
+    }
+    if (accountExists && path === "/api/accounts")
+      return Response.json([account]);
+    if (accountExists && path === "/api/profile")
+      return Response.json({
+        ...profile,
+        displayName: "Sam",
+        homeCurrency: "THB",
+        version: 2,
+      });
+  });
+  render(<OnboardingFlow />);
+  const user = await fillSetup();
+  await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Reload accounts" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Your ledger, Sam" }),
+  ).toHaveFocus();
+});
+it("reloads a profile conflict while preserving the draft and uses the latest version on explicit retry", async () => {
+  let conflict = true;
+  installLedgerApi(async (request) => {
+    if (request.method === "PUT") {
+      if (conflict) return Response.json({}, { status: 409 });
+      expect(await request.json()).toEqual({
+        displayName: "Sam",
+        homeCurrency: "THB",
+        version: 5,
+      });
+      return Response.json({
+        ...profile,
+        displayName: "Sam",
+        homeCurrency: "THB",
+        version: 6,
+      });
+    }
+    if (request.method === "POST")
+      return Response.json(account, { status: 201 });
+    if (!conflict && new URL(request.url).pathname === "/api/profile")
+      return Response.json({ ...profile, version: 5 });
+  });
+  render(<OnboardingFlow />);
+  const user = await fillSetup();
+  await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  const reload = await screen.findByRole("button", {
+    name: "Reload latest profile",
+  });
+  conflict = false;
+  await user.click(reload);
+  expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue(
+    "Sam",
+  );
+  await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  expect(
+    await screen.findByRole("heading", { name: "Your ledger, Sam" }),
+  ).toBeInTheDocument();
+});
+it("does not repeat a successful profile save when retrying a rejected first account", async () => {
+  let profileWrites = 0;
+  let fail = true;
+  installLedgerApi(async (request) => {
+    if (request.method === "PUT") {
+      profileWrites++;
+      return Response.json({
+        ...profile,
+        displayName: "Sam",
+        homeCurrency: "THB",
+        version: 2,
+      });
+    }
+    if (request.method === "POST")
+      return fail
+        ? Response.json(
+            { errors: { name: ["Name already exists."] } },
+            { status: 400 },
+          )
+        : Response.json(account, { status: 201 });
+  });
+  render(<OnboardingFlow />);
+  const user = await fillSetup();
+  await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Account name" })).toHaveFocus(),
+  );
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  await screen.findByRole("heading", { name: "Your ledger, Sam" });
+  expect(profileWrites).toBe(1);
+});
+it("completes missing profile details without creating an extra account for returning users", async () => {
+  installLedgerApi(async (request) => {
+    if (request.method === "POST")
+      throw new Error("Must not create an extra account");
+    if (request.method === "PUT")
+      return Response.json({
+        ...profile,
+        displayName: "Sam",
+        homeCurrency: "THB",
+        version: 2,
+      });
+    if (new URL(request.url).pathname === "/api/accounts")
+      return Response.json([account]);
+  });
+  render(<OnboardingFlow />);
+  await screen.findByRole("heading", { name: "Make yourself at home" });
+  expect(
+    screen.queryByRole("textbox", { name: "Account name" }),
+  ).not.toBeInTheDocument();
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "Display name" }),
+    "Sam",
+  );
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "Home currency" }),
+    "THB",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Start my ledger" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Your ledger, Sam" }),
+  ).toHaveFocus();
+});
+async function fillSetup() {
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "Make yourself at home" });
+  await user.type(screen.getByRole("textbox", { name: "Display name" }), "Sam");
+  await user.type(
+    screen.getByRole("textbox", { name: "Home currency" }),
+    "THB",
+  );
+  await user.type(
+    screen.getByRole("textbox", { name: "Account name" }),
+    "Everyday",
+  );
+  await user.type(
+    screen.getByRole("textbox", { name: "Account currency" }),
+    "THB",
+  );
+  return user;
+}
+it("bootstraps an authenticated profile and exposes labeled accessible onboarding controls", async () => {
+  installLedgerApi();
+  const { container } = render(<OnboardingFlow />);
+  await screen.findByRole("heading", { name: "Make yourself at home" });
+  expect(screen.getByRole("combobox", { name: "Account type" })).toHaveValue(
+    "bank",
+  );
+  expect(screen.getByRole("textbox", { name: "Opening balance" })).toHaveValue(
+    "0",
+  );
+  for (const control of [
+    ...screen.getAllByRole("textbox"),
+    screen.getByRole("combobox"),
+    screen.getByRole("button", { name: "Start my ledger" }),
+  ]) {
+    expect(control.className).toMatch(/min-h-11/);
+    expect(control.className).toMatch(/min-w-11/);
+  }
+  expect((await axe(container)).violations).toEqual([]);
+});
+it("focuses the first required field and explains incomplete first-account input", async () => {
+  installLedgerApi();
+  render(<OnboardingFlow />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Start my ledger" }),
+  );
+  expect(screen.getByRole("textbox", { name: "Display name" })).toHaveFocus();
+  expect(screen.getByRole("alert")).toHaveTextContent(/review/i);
+  expect(screen.getByRole("textbox", { name: "Account name" })).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
+});
+it("saves exact generated profile/account payloads and transitions to real workspace without reloading", async () => {
+  installLedgerApi(async (request) => {
+    if (request.method === "PUT") {
+      expect(await request.json()).toEqual({
+        displayName: "Sam",
+        homeCurrency: "THB",
+        version: 1,
+      });
+      return Response.json({
+        ...profile,
+        displayName: "Sam",
+        homeCurrency: "THB",
+        version: 2,
+      });
+    }
+    if (request.method === "POST") {
+      expect(await request.json()).toEqual({
+        name: "Everyday",
+        type: "bank",
+        currency: "THB",
+        openingBalance: "0",
+      });
+      return Response.json(account, { status: 201 });
+    }
+  });
+  const { container } = render(<OnboardingFlow />);
+  const user = await fillSetup();
+  await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  expect(
+    await screen.findByRole("heading", { name: "Your ledger, Sam" }),
+  ).toHaveFocus();
+  expect(screen.getByText("Everyday")).toBeInTheDocument();
+  expect(screen.queryByText("Demo data")).not.toBeInTheDocument();
+  expect((await axe(container)).violations).toEqual([]);
+});
+it("preserves values and focuses the first server-invalid account field after profile has saved", async () => {
+  let version = 1;
+  installLedgerApi(async (request) => {
+    if (request.method === "PUT") {
+      version = 2;
+      return Response.json({
+        ...profile,
+        displayName: "Sam",
+        homeCurrency: "THB",
+        version,
+      });
+    }
+    if (request.method === "POST")
+      return Response.json(
+        { errors: { currency: ["Currency is not supported."] } },
+        { status: 400 },
+      );
+  });
+  render(<OnboardingFlow />);
+  const user = await fillSetup();
+  await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("textbox", { name: "Account currency" }),
+    ).toHaveFocus(),
+  );
+  expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue(
+    "Sam",
+  );
+  expect(screen.getByRole("textbox", { name: "Account name" })).toHaveValue(
+    "Everyday",
+  );
+  expect(screen.getByText("Currency is not supported.")).toBeInTheDocument();
+});
+it("keeps typed values after transport failure and lets the user retry", async () => {
+  let fail = true;
+  installLedgerApi(async (request) => {
+    if (request.method === "PUT") {
+      if (fail) throw new TypeError("network");
+      return Response.json({
+        ...profile,
+        displayName: "Sam",
+        homeCurrency: "THB",
+        version: 2,
+      });
+    }
+    if (request.method === "POST")
+      return Response.json(account, { status: 201 });
+  });
+  render(<OnboardingFlow />);
+  const user = await fillSetup();
+  await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/try again/i);
+  expect(screen.getByRole("textbox", { name: "Home currency" })).toHaveValue(
+    "THB",
+  );
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  expect(
+    await screen.findByRole("heading", { name: "Your ledger, Sam" }),
+  ).toBeInTheDocument();
+});
+it("retries bootstrap and offers sign-in when the API session has expired", async () => {
+  let status = 503;
+  installLedgerApi(async (request) =>
+    new URL(request.url).pathname === "/api/profile"
+      ? Response.json({}, { status })
+      : undefined,
+  );
+  render(<OnboardingFlow />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Retry ledger" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/try again/i);
+  status = 401;
+  await userEvent.click(screen.getByRole("button", { name: "Retry ledger" }));
+  expect(
+    await screen.findByRole("link", { name: "Sign in again" }),
+  ).toHaveAttribute("href", "/auth/login");
+});
+it("loads completed profiles straight into the workspace and preserves separate currencies", async () => {
+  installLedgerApi(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/profile")
+      return Response.json({
+        ...profile,
+        displayName: "Sam",
+        homeCurrency: "THB",
+      });
+    if (path === "/api/accounts")
+      return Response.json([
+        account,
+        {
+          ...account,
+          id: "account-2",
+          name: "Travel",
+          currency: "USD",
+          openingBalance: "15.50",
+        },
+      ]);
+  });
+  render(<OnboardingFlow />);
+  expect(
+    await screen.findByRole("heading", { name: "Your ledger, Sam" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("USD 15.50")).toBeInTheDocument();
+  expect(screen.getByText("THB 0")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Start my ledger" }),
+  ).not.toBeInTheDocument();
+});
