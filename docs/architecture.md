@@ -171,12 +171,36 @@ Backend contract changes and regenerated definitions belong in the same pull req
 
 MongoDB is the expense-domain system of record. PostgreSQL is owned by Keycloak for identities/credentials/clients; Redis holds encrypted web sessions. Collections are owned by the backend and are not accessed directly by the frontend.
 
-Initial collections are expected to include:
+Implemented ledger collections include:
 
 - user-owned expense profiles (no passwords or identity-provider credentials)
+- bank/cash financial accounts
 - categories
 - transactions
-- budgets
+
+### Financial ledger and its write boundary
+
+The implemented ledger owns user profiles, bank/cash accounts, categories and account-linked transactions. Budgets, conversion, imports and recurring analysis remain future capabilities. Each repository read/write takes the authenticated `UserIdentity` `(issuer, subject)`; owner filters accompany resource IDs. System default categories are shared read-only references. Personal categories and accounts must be owned and compatible with the transaction type and currency. Archived references are retained for history but unavailable for new writes.
+
+Domain value objects enforce positive transaction amounts, supported currencies and calendar dates. Transport money remains invariant decimal strings; display does not use floating-point arithmetic. An account determines transaction currency. Home currency does not convert balances, and the workspace does not sum different currencies. Updates/deletes carry expected versions and return conflict responses rather than silently overwriting concurrent changes. Deletion is soft; listing uses bounded stable cursor pagination.
+
+`TransactionService` is the authoritative transaction command path. The ordinary create/update/delete endpoints use that service and the ledger write coordinator. The frontend manual editor and Quick Entry preview share `TransactionForm` and the generated-client transaction adapter. Interpretation never calls creation or persists a prediction. Explicit confirmation sends exactly one ordinary create request; all normal ownership, reference, money and concurrency validation applies again.
+
+`MongoLedgerWriteCoordinator` uses MongoDB sessions/transactions with snapshot reads and majority writes. Reference guards, reference changes and transaction mutations must participate in this boundary to prevent stale or archived reference races. Production MongoDB must support transactions (replica set or compatible sharded deployment); local Aspire/Compose bootstrap the single-node `rs0`. A standalone server cannot satisfy the ledger contract. Integration tests opt into an isolated replica-set fixture through `LEDGER_LIVE_TESTS=1` and `LEDGER_MONGO_CONNECTION_STRING`.
+
+### Quick Entry interpretation and privacy
+
+The authenticated, separately rate-limited `POST /api/transactions/interpret` uses `ITransactionDraftInterpreter`. The current implementation parses one conservative deterministic line: type/currency/positive amount, optional merchant, explicit ISO date and exact account/category clauses. Missing or ambiguous fields remain unresolved; unsupported input requires manual completion. Source/confidence labels describe provenance, not calibrated probabilities, and every draft requires review. See [supported grammar and limits](quick-entry.md).
+
+Raw source text lives in browser component memory and the bounded request body, not browser storage or a training collection. Owner-scoped existing recent notes can provide exact merchant history suggestions. Raw input, notes, merchants, amounts, predictions, credentials and tokens must never enter logs, telemetry or error bodies. Cancellation and safe generic failures preserve this boundary. No hosted AI or subscription dependency is introduced.
+
+The interpreter interface is the future local-model seam: a later implementation could prepare the same review-required draft behind that interface after a separate design and privacy evaluation. It must preserve owner scoping, uncertainty, cancellation and the ordinary confirmed write path; no model bypass or model runtime exists in this MVP.
+
+### Responsive product conventions
+
+`ProductShell` provides semantic header/main/navigation and a skip link. Below 64rem, primary navigation is fixed at the bottom, transaction history uses cards and the editor occupies a full sheet. On these layouts at heights no greater than 30rem, navigation follows the content in normal flow to avoid obscuring controls during reflow/text scaling. At 64rem and above, navigation uses a sidebar, history uses a fixed-layout table and the editor uses a 36rem side sheet. Cards/table expose the same date, account, category, type, amount, note and edit/delete actions. Long content wraps, controls preserve at least 44px targets, focus is visible, dialogs trap/restore focus and Escape dismisses idle overlays. Reduced motion disables button transitions and smooth scrolling. Financial meaning includes currency and income/expense text, not color alone.
+
+The Playwright gate runs the production standalone app with synthetic interception at the generated-client HTTP boundary. It checks six supported widths, 1280px-at-400%-equivalent and 200%-equivalent reflow viewports, text scaling, keyboard flows and automated WCAG checks. This complements backend isolation/concurrency tests and real provider smoke rather than replacing them.
 
 Every user-owned record uses the immutable authenticated `(issuer, subject)` identity. Email and username are not ownership keys. Repository queries must scope by that identity so object identifiers alone never grant access. The browser uses an opaque HttpOnly cookie; its server-only BFF attaches a validated bearer to the protected API. Expo uses a public client with system-browser S256 PKCE and refresh-only SecureStore. Global logout revokes Keycloak before indexed Redis sessions; issued access tokens remain valid until natural expiry, capped at 15 minutes.
 

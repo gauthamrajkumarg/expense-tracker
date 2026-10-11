@@ -223,6 +223,20 @@ a:hover {
 .product-shell section[id] {
   scroll-margin-block: 1rem;
 }
+@media (max-width: 63.999rem) and (min-height: 30.001rem) {
+  html {
+    scroll-padding-bottom: calc(8rem + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 63.999rem) and (max-height: 30rem) {
+  .product-bottom-nav {
+    position: static;
+    inset: auto;
+  }
+  .product-shell[data-navigation="true"] .product-main {
+    padding-bottom: clamp(1rem, 3vw, 3rem);
+  }
+}
 @media (min-width: 64rem) {
   .product-shell[data-navigation="true"] {
     grid-template-columns: 14rem minmax(0, 1fr);

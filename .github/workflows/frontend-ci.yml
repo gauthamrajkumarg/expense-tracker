@@ -16,6 +16,8 @@ on:
         ".pre-commit-config.yaml",
         "README.md",
         "docs/development.md",
+        "docs/architecture.md",
+        "docs/quick-entry.md",
         "docs/configuration.md",
       ]
   push:
@@ -37,6 +39,8 @@ on:
         ".pre-commit-config.yaml",
         "README.md",
         "docs/development.md",
+        "docs/architecture.md",
+        "docs/quick-entry.md",
         "docs/configuration.md",
       ]
 permissions:
@@ -62,6 +66,10 @@ jobs:
         working-directory: backend
       - run: npm install --global npm@11.20.0
       - run: npm --prefix frontend ci
+      - name: Check production dependency advisories
+        run: npm --prefix frontend audit --omit=dev --audit-level=high
+      - name: Install lockfile-pinned Chromium and Linux dependencies
+        run: npm --prefix frontend run test:e2e:install -- --with-deps
       - id: api_contract
         run: npm --prefix frontend run api:check
       - name: Show generated contract diff
@@ -74,3 +82,14 @@ jobs:
       - run: npm --prefix frontend run typecheck
       - run: npm --prefix frontend test
       - run: npm --prefix frontend run build
+      - name: Verify production browser flows
+        id: browser
+        run: npm --prefix frontend run test:e2e
+      - name: Upload synthetic browser failure diagnostics
+        if: failure() && steps.browser.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledger-browser-failure
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 3
