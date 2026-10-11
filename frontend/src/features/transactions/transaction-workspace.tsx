@@ -245,6 +245,7 @@ export function TransactionWorkspace() {
         title={editor === "create" ? "Add transaction" : "Edit transaction"}
         description="Save an income or expense to your ledger. The account determines its currency."
         returnFocus={trigger}
+        fallbackFocus={add}
         dismissible={!pending}
       >
         {editor !== null && references && (
@@ -272,6 +273,7 @@ export function TransactionWorkspace() {
         title="Delete this transaction?"
         description="This removes the transaction from your ledger. Review its details before confirming."
         returnFocus={trigger}
+        fallbackFocus={add}
         dismissible={!pending}
       >
         {deleting && (

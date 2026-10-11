@@ -2,6 +2,31 @@
 import * as Primitive from "@radix-ui/react-dialog";
 import type { ReactNode, RefObject } from "react";
 import { Button } from "./button";
+function canRestoreFocus(
+  element: HTMLElement | null | undefined,
+): element is HTMLElement {
+  if (
+    !element?.isConnected ||
+    element.matches(":disabled") ||
+    element.closest("[inert]")
+  )
+    return false;
+  for (
+    let current: HTMLElement | null = element;
+    current;
+    current = current.parentElement
+  ) {
+    const style = window.getComputedStyle(current);
+    if (
+      current.hidden ||
+      style.display === "none" ||
+      style.visibility === "hidden" ||
+      style.visibility === "collapse"
+    )
+      return false;
+  }
+  return true;
+}
 export function Dialog({
   open,
   onOpenChange,
@@ -9,6 +34,7 @@ export function Dialog({
   description,
   children,
   returnFocus,
+  fallbackFocus,
   sheet = false,
   dismissible = true,
 }: {
@@ -18,6 +44,7 @@ export function Dialog({
   description: string;
   children: ReactNode;
   returnFocus?: RefObject<HTMLElement | null>;
+  fallbackFocus?: RefObject<HTMLElement | null>;
   sheet?: boolean;
   dismissible?: boolean;
 }) {
@@ -39,9 +66,12 @@ export function Dialog({
             if (!dismissible) event.preventDefault();
           }}
           onCloseAutoFocus={(event) => {
-            if (returnFocus?.current) {
+            const target = canRestoreFocus(returnFocus?.current)
+              ? returnFocus.current
+              : fallbackFocus?.current;
+            if (canRestoreFocus(target)) {
               event.preventDefault();
-              returnFocus.current.focus();
+              target.focus();
             }
           }}
         >

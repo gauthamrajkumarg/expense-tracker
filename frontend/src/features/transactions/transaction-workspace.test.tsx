@@ -278,3 +278,66 @@ it("retains delete details after conflict and reloads current version before exp
   await screen.findByText("Transaction deleted.");
   expect(sentVersion).toBe("3");
 });
+it.each(["Edit", "Delete"])(
+  "falls back to Add transaction when browser navigation removes the open %s dialog's trigger",
+  async (action) => {
+    installTransactions(async (request) => {
+      const url = new URL(request.url);
+      if (
+        url.pathname === "/api/transactions" &&
+        url.searchParams.has("accountId")
+      )
+        return Response.json({ items: [], nextCursor: null });
+    });
+    render(<TransactionWorkspace />);
+    const table = await screen.findByRole("table");
+    const trigger = within(table).getByRole("button", {
+      name: new RegExp(action),
+    });
+    const fallback = screen.getByRole("button", { name: "Add transaction" });
+    await userEvent.click(trigger);
+    act(() => {
+      window.history.replaceState(null, "", "/?accountId=usd");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(trigger).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(fallback).toHaveFocus());
+  },
+);
+it.each([
+  {
+    label: "hidden ancestor",
+    hide: (element: HTMLElement) => {
+      element.hidden = true;
+    },
+  },
+  {
+    label: "display-none ancestor",
+    hide: (element: HTMLElement) => {
+      element.style.display = "none";
+    },
+  },
+  {
+    label: "visibility-hidden ancestor",
+    hide: (element: HTMLElement) => {
+      element.style.visibility = "hidden";
+    },
+  },
+])(
+  "falls back to Add transaction when the original action has a $label",
+  async ({ hide }) => {
+    installTransactions();
+    render(<TransactionWorkspace />);
+    const table = await screen.findByRole("table");
+    const trigger = within(table).getByRole("button", { name: /Edit/ });
+    const fallback = screen.getByRole("button", { name: "Add transaction" });
+    await userEvent.click(trigger);
+    // Model a surface becoming hidden; actual breakpoint/reflow proof belongs to Task 7.
+    act(() => hide(table));
+    expect(trigger.isConnected).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Close editor" }));
+    await waitFor(() => expect(fallback).toHaveFocus());
+  },
+);
