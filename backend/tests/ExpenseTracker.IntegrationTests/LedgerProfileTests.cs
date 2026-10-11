@@ -123,7 +123,10 @@ public sealed class LedgerProfileTests
 
         using var response = await client.PutAsJsonAsync("/api/profile", new Dictionary<string, object>
         {
-            ["displayName"] = "Name", ["homeCurrency"] = "THB", ["version"] = 1, [key] = value
+            ["displayName"] = "Name",
+            ["homeCurrency"] = "THB",
+            ["version"] = 1,
+            [key] = value
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
