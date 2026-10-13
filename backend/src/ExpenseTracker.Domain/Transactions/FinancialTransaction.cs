@@ -55,7 +55,9 @@ public sealed record FinancialTransaction
         MoneyAmount amount, DateOnly occurredOn, string? note, long expectedVersion, DateTimeOffset now, string? merchant = null)
     {
         RequireMutable(expectedVersion);
-        ValidateReferences(OwnerKey, account, category, transactionType);
+        ValidateReferences(OwnerKey, account, category, transactionType,
+            allowArchivedAccount: account.Id == AccountId,
+            allowArchivedCategory: category.Id == CategoryId);
         return new(Id, OwnerKey, account.Id, category.Id, transactionType, amount, account.Currency, occurredOn, note, false, CreatedAt, now, checked(Version + 1), merchant);
     }
 
@@ -71,12 +73,14 @@ public sealed record FinancialTransaction
             throw new DomainValidationException("transactionType", "Transaction type must be income or expense.");
     }
 
-    private static void ValidateReferences(OwnerKey owner, FinancialAccount account, Category category, string type)
+    private static void ValidateReferences(OwnerKey owner, FinancialAccount account, Category category, string type,
+        bool allowArchivedAccount = false, bool allowArchivedCategory = false)
     {
         ValidateType(type);
-        if (account.OwnerKey != owner || account.IsArchived)
+        if (account.OwnerKey != owner || (account.IsArchived && !allowArchivedAccount))
             throw new DomainValidationException("accountId", "An active owned account is required.");
-        if ((!category.IsSystem && category.OwnerKey != owner) || category.IsArchived || category.Type != type)
+        if ((!category.IsSystem && category.OwnerKey != owner)
+            || (category.IsArchived && !allowArchivedCategory) || category.Type != type)
             throw new DomainValidationException("categoryId", "An active category of the selected transaction type is required.");
     }
 

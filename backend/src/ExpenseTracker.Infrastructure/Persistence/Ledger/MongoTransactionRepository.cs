@@ -87,18 +87,21 @@ public sealed class MongoTransactionRepository(IMongoDatabase database, LedgerIn
         { throw new LedgerConflictException("The transaction already exists."); }
     }
 
-    public async Task<bool> TryUpdateAsync(UserIdentity owner, FinancialTransaction transaction, long expectedVersion, CancellationToken cancellationToken)
+    public async Task<bool> TryUpdateAsync(UserIdentity owner, FinancialTransaction transaction, long expectedVersion,
+        bool allowArchivedAccount, bool allowArchivedCategory, CancellationToken cancellationToken)
     {
         EnsureOwner(owner, transaction);
         if (expectedVersion < 1 || transaction.Version != checked(expectedVersion + 1))
             throw new InvalidOperationException("Transaction version must advance exactly once.");
-        if (!transaction.IsDeleted) await RevalidateReferences(owner, transaction, cancellationToken);
+        if (!transaction.IsDeleted)
+            await RevalidateReferences(owner, transaction, cancellationToken, allowArchivedAccount, allowArchivedCategory);
         var result = await transactions.ReplaceOneAsync(session.Require(), UpdateFilter(owner, transaction.Id, expectedVersion),
             TransactionDocument.FromDomain(transaction), new ReplaceOptions { Collation = Collation.Simple }, cancellationToken);
         return result.MatchedCount == 1;
     }
 
-    private async Task RevalidateReferences(UserIdentity owner, FinancialTransaction transaction, CancellationToken ct)
+    private async Task RevalidateReferences(UserIdentity owner, FinancialTransaction transaction, CancellationToken ct,
+        bool allowArchivedAccount = false, bool allowArchivedCategory = false)
     {
         var accounts = database.GetCollection<FinancialAccountDocument>("financialAccounts");
         var categories = database.GetCollection<CategoryDocument>("categories");
@@ -106,17 +109,19 @@ public sealed class MongoTransactionRepository(IMongoDatabase database, LedgerIn
         var categoryFilter = MongoCategoryRepository.VisibleFilter(owner) & Builders<CategoryDocument>.Filter.Eq(c => c.Id, transaction.CategoryId.ToString("D"));
         var account = await accounts.FindLedger(session, accountFilter).FirstOrDefaultAsync(ct) ?? throw new LedgerNotFoundException();
         var category = await categories.FindLedger(session, categoryFilter).FirstOrDefaultAsync(ct) ?? throw new LedgerNotFoundException();
-        if (account.Status != "active") throw new DomainValidationException("accountId", "An active owned account is required.");
+        if (account.Status != "active" && !allowArchivedAccount)
+            throw new DomainValidationException("accountId", "An active owned account is required.");
         if (account.Currency != transaction.Currency.Value) throw new DomainValidationException("currency", "Currency must match the selected account.");
-        if (category.Status != "active" || category.TransactionType != transaction.TransactionType)
+        if ((category.Status != "active" && !allowArchivedCategory) || category.TransactionType != transaction.TransactionType)
             throw new DomainValidationException("categoryId", "An active category of the selected transaction type is required.");
         // Snapshot reads alone permit write skew. Real writes conflict with concurrent archive/type edits,
         // causing the driver's transaction retry to re-read the winning reference state.
-        await accounts.UpdateOneAsync(session.Require(), accountFilter, Builders<FinancialAccountDocument>.Update.Inc(a => a.ReferenceRevision, 1),
-            new UpdateOptions { Collation = Collation.Simple }, ct);
+        if (account.Status == "active")
+            await accounts.UpdateOneAsync(session.Require(), accountFilter, Builders<FinancialAccountDocument>.Update.Inc(a => a.ReferenceRevision, 1),
+                new UpdateOptions { Collation = Collation.Simple }, ct);
         // System categories are immutable shared references. Writing their global
         // document would create cross-owner contention without guarding any race.
-        if (category.Owner is not null)
+        if (category.Owner is not null && category.Status == "active")
             await categories.UpdateOneAsync(session.Require(), categoryFilter, Builders<CategoryDocument>.Update.Inc(c => c.ReferenceRevision, 1),
                 new UpdateOptions { Collation = Collation.Simple }, ct);
     }

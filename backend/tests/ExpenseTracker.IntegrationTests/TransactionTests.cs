@@ -99,6 +99,26 @@ public sealed class TransactionTests
         Assert.Equal(HttpStatusCode.Conflict, typeChange.StatusCode);
     }
 
+    [Fact]
+    public async Task Historical_transaction_can_be_edited_without_replacing_its_archived_references()
+    {
+        using var factory = new TestApiFactory();
+        using var client = Client(factory);
+        var (account, category) = await References(client);
+        var created = await Create(client, account, category);
+        using var archiveAccount = await client.DeleteAsync($"/api/accounts/{account}?version=1");
+        using var archiveCategory = await client.DeleteAsync($"/api/categories/{category}?version=1");
+        Assert.Equal(HttpStatusCode.OK, archiveAccount.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, archiveCategory.StatusCode);
+
+        using var update = await client.PatchAsJsonAsync(
+            $"/api/transactions/{created.GetProperty("id").GetString()}",
+            Body(account, category, amount: "15", version: 1));
+
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        Assert.Equal("15", (await Json(update)).GetProperty("amount").GetString());
+    }
+
     [Theory]
     [InlineData("0", "2026-10-06", "expense", null)]
     [InlineData("-1", "2026-10-06", "expense", null)]

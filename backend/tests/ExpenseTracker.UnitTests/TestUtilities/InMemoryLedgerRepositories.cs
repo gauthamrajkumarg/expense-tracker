@@ -59,23 +59,31 @@ internal sealed class InMemoryTransactionRepository(IFinancialAccountRepository 
         await Validate(owner, transaction, cancellationToken);
         lock (gate) transactions.Add(transaction.Id, transaction);
     }
-    public async Task<bool> TryUpdateAsync(UserIdentity owner, FinancialTransaction transaction, long expectedVersion, CancellationToken cancellationToken)
+    public async Task<bool> TryUpdateAsync(UserIdentity owner, FinancialTransaction transaction, long expectedVersion,
+        bool allowArchivedAccount, bool allowArchivedCategory, CancellationToken cancellationToken)
     {
         if (transaction.OwnerKey != Key(owner)) throw new InvalidOperationException("Owner mismatch.");
-        if (!transaction.IsDeleted) await Validate(owner, transaction, cancellationToken);
+        if (!transaction.IsDeleted)
+            await Validate(owner, transaction, cancellationToken, allowArchivedAccount, allowArchivedCategory);
         lock (gate)
         {
             if (!transactions.TryGetValue(transaction.Id, out var current) || current.OwnerKey != Key(owner) || current.IsDeleted || current.Version != expectedVersion) return false;
             transactions[transaction.Id] = transaction; return true;
         }
     }
-    private async Task Validate(UserIdentity owner, FinancialTransaction transaction, CancellationToken ct)
+    private async Task Validate(UserIdentity owner, FinancialTransaction transaction, CancellationToken ct,
+        bool allowArchivedAccount = false, bool allowArchivedCategory = false)
     {
         if (transaction.OwnerKey != Key(owner)) throw new InvalidOperationException("Owner mismatch.");
         var account = await accounts.FindAsync(owner, transaction.AccountId, ct) ?? throw new LedgerNotFoundException();
         var category = await categories.FindAsync(owner, transaction.CategoryId, ct) ?? throw new LedgerNotFoundException();
+        if (account.IsArchived && !allowArchivedAccount)
+            throw new DomainValidationException("accountId", "An active owned account is required.");
+        if (category.IsArchived && !allowArchivedCategory)
+            throw new DomainValidationException("categoryId", "An active category of the selected transaction type is required.");
         if (account.Currency != transaction.Currency) throw new DomainValidationException("currency", "Currency must match the selected account.");
-        FinancialTransaction.Create(Key(owner), account, category, transaction.TransactionType, transaction.Amount, transaction.OccurredOn, transaction.Note, transaction.CreatedAt);
+        if (category.Type != transaction.TransactionType)
+            throw new DomainValidationException("categoryId", "An active category of the selected transaction type is required.");
     }
     private static OwnerKey Key(UserIdentity owner) => OwnerKey.Create(owner.Issuer, owner.Subject);
 }

@@ -39,7 +39,9 @@ public sealed class TransactionService(ITransactionRepository repository, IFinan
             var (account, category) = await References(owner, command.AccountId, command.CategoryId, command.Currency, ct);
             var updated = current.Update(account, category, command.TransactionType, MoneyAmount.Create(DecimalAmount.Parse(command.Amount, "amount")),
                 command.OccurredOn, command.Note, command.Version, timeProvider.GetUtcNow(), command.Merchant);
-            if (!await repository.TryUpdateAsync(owner, updated, command.Version, ct)) throw Changed();
+            if (!await repository.TryUpdateAsync(owner, updated, command.Version,
+                account.IsArchived && account.Id == current.AccountId,
+                category.IsArchived && category.Id == current.CategoryId, ct)) throw Changed();
             return updated;
         }, cancellationToken);
 
@@ -48,7 +50,7 @@ public sealed class TransactionService(ITransactionRepository repository, IFinan
         {
             var current = await GetAsync(owner, id, ct);
             var deleted = current.Delete(version, timeProvider.GetUtcNow());
-            if (!await repository.TryUpdateAsync(owner, deleted, version, ct)) throw Changed();
+            if (!await repository.TryUpdateAsync(owner, deleted, version, false, false, ct)) throw Changed();
             return deleted;
         }, cancellationToken);
 

@@ -221,7 +221,12 @@ public sealed class LedgerMongoIntegrationTests
         public Task<IReadOnlyList<FinancialTransaction>> ListAsync(UserIdentity owner, TransactionFilter filter, TransactionCursor? cursor, int limit, CancellationToken ct) => inner.ListAsync(owner, filter, cursor, limit, ct);
         public Task<bool> IsReferencedAsync(UserIdentity owner, Guid id, CancellationToken ct) => inner.IsReferencedAsync(owner, id, ct);
         public async Task CreateAsync(UserIdentity owner, FinancialTransaction transaction, CancellationToken ct) { await Pause(ct); await inner.CreateAsync(owner, transaction, ct); }
-        public async Task<bool> TryUpdateAsync(UserIdentity owner, FinancialTransaction transaction, long version, CancellationToken ct) { await Pause(ct); return await inner.TryUpdateAsync(owner, transaction, version, ct); }
+        public async Task<bool> TryUpdateAsync(UserIdentity owner, FinancialTransaction transaction, long version,
+            bool allowArchivedAccount, bool allowArchivedCategory, CancellationToken ct)
+        {
+            await Pause(ct);
+            return await inner.TryUpdateAsync(owner, transaction, version, allowArchivedAccount, allowArchivedCategory, ct);
+        }
     }
     private sealed class BarrierUsage(ICategoryUsage inner) : ICategoryUsage
     {
