@@ -54,6 +54,24 @@ public sealed class LedgerMongoIntegrationTests
     }
 
     [LiveLedgerFact]
+    public async Task Summary_preserves_directional_totals_beyond_dotnet_decimal_range()
+    {
+        await using var fixture = await Fixture.Create();
+        var scope = fixture.Scope();
+        var (account, _) = await scope.References();
+        var income = SystemCategories.All.First(category => category.Type == "income").Id;
+        const string maximum = "79228162514264337593543950335";
+        await scope.Transactions.CreateAsync(Owner, new(account, income, "income", maximum, new(2026, 10, 13)), default);
+        await scope.Transactions.CreateAsync(Owner, new(account, income, "income", maximum, new(2026, 10, 13)), default);
+
+        var summary = Assert.Single((await new LedgerSummaryQueries(scope.Repository, scope.AccountRepository, scope.Writes)
+            .GetAsync(Owner, default)).Accounts);
+
+        Assert.Equal("158456325028528675187087900670", summary.Income);
+        Assert.Equal(summary.Income, summary.Available);
+    }
+
+    [LiveLedgerFact]
     public async Task Decimal_indexes_owner_queries_cursor_history_and_soft_delete_match_real_server()
     {
         await using var fixture = await Fixture.Create(); var scope = fixture.Scope();

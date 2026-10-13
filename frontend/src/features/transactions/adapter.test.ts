@@ -71,3 +71,22 @@ it("preserves server field errors and distinguishes concurrency/network failures
   });
   await expect(transactionApi.list({})).rejects.toBeInstanceOf(LedgerError);
 });
+
+it("does not tell users to retry an ambiguous transaction create", async () => {
+  installLedgerApi(async () => {
+    throw new Error("response lost");
+  });
+
+  await expect(
+    transactionApi.create({
+      accountId: "a",
+      categoryId: "c",
+      transactionType: "expense",
+      amount: "10",
+      occurredOn: "2026-10-13",
+    }),
+  ).rejects.toMatchObject({
+    message:
+      "We could not confirm whether this transaction was saved. Check recent transactions before adding it again.",
+  });
+});

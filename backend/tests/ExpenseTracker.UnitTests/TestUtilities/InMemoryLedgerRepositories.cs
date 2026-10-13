@@ -30,7 +30,8 @@ internal sealed class InMemoryTransactionRepository(IFinancialAccountRepository 
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate) return Task.FromResult<IReadOnlyList<AccountTransactionTotals>>(transactions.Values.Where(t => t.OwnerKey == Key(owner) && !t.IsDeleted)
             .GroupBy(t => new { t.AccountId, t.Currency }).Select(g => new AccountTransactionTotals(g.Key.AccountId, g.Key.Currency.Value,
-                g.Where(t => t.TransactionType == "income").Sum(t => t.Amount.Value), g.Where(t => t.TransactionType == "expense").Sum(t => t.Amount.Value))).ToArray());
+                ExactDecimal.Sum(g.Where(t => t.TransactionType == "income").Select(t => t.Amount.Value)).ToString(),
+                ExactDecimal.Sum(g.Where(t => t.TransactionType == "expense").Select(t => t.Amount.Value)).ToString())).ToArray());
     }
     public Task<FinancialTransaction?> FindAsync(UserIdentity owner, Guid id, CancellationToken cancellationToken)
     {

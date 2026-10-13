@@ -13,15 +13,17 @@ export class LedgerError extends Error {
   constructor(
     public status: number,
     public fields: FieldErrors = {},
+    message?: string,
   ) {
     super(
-      status === 401
-        ? "Your session ended. Sign in again to continue."
-        : status === 409
-          ? "This information changed or already exists. Reload the latest information, review your values, and try again."
-          : status === 400
-            ? "Please review the highlighted fields."
-            : "We could not complete that request. Your values are still here. Try again.",
+      message ??
+        (status === 401
+          ? "Your session ended. Sign in again to continue."
+          : status === 409
+            ? "This information changed or already exists. Reload the latest information, review your values, and try again."
+            : status === 400
+              ? "Please review the highlighted fields."
+              : "We could not complete that request. Your values are still here. Try again."),
     );
   }
 }

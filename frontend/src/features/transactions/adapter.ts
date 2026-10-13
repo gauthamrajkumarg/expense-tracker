@@ -66,8 +66,25 @@ export const transactionApi = {
         params: { path: { transactionId } },
       }),
     ),
-  create: (body: NewTransaction) =>
-    read(apiClient.POST("/api/transactions", { ...options(), body })),
+  create: async (body: NewTransaction) => {
+    try {
+      return await read(
+        apiClient.POST("/api/transactions", { ...options(), body }),
+      );
+    } catch (error) {
+      if (
+        error instanceof LedgerError &&
+        (error.status === 0 || error.status >= 500)
+      ) {
+        throw new LedgerError(
+          error.status,
+          error.fields,
+          "We could not confirm whether this transaction was saved. Check recent transactions before adding it again.",
+        );
+      }
+      throw error;
+    }
+  },
   update: (transactionId: string, body: TransactionUpdate) =>
     read(
       apiClient.PATCH("/api/transactions/{transactionId}", {
