@@ -39,7 +39,7 @@ Open the Aspire dashboard URL printed by the AppHost. It may include a local acc
 | Keycloak        | http://localhost:8080/                                                        | Development identity server and admin console                        |
 | Realm discovery | http://localhost:8080/realms/expense-tracker/.well-known/openid-configuration | Browser-reachable issuer and provider metadata                       |
 | API liveness    | http://localhost:5000/alive                                                   | Process responds independently of external services                  |
-| API readiness   | http://localhost:5000/health                                                  | API can authenticate and ping MongoDB                                |
+| API readiness   | http://localhost:5000/health                                                  | API can authenticate to a writable, transaction-capable MongoDB replica set |
 | API status      | http://localhost:5000/api/status                                              | API route responds; it does not by itself prove MongoDB connectivity |
 | API OpenAPI     | http://localhost:5000/openapi/v1.json                                         | Authoritative development HTTP contract                              |
 | Web liveness    | http://localhost:3000/health/live                                             | Web process responds independently of external services              |

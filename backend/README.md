@@ -48,7 +48,7 @@ dotnet run --project backend/src/ExpenseTracker.Api
 Endpoints:
 
 - `GET http://localhost:5000/alive`: process liveness
-- `GET http://localhost:5000/health`: readiness, including an authenticated MongoDB ping
+- `GET http://localhost:5000/health`: readiness, including verification of an authenticated, writable, transaction-capable MongoDB replica set
 - `GET http://localhost:5000/api/status`: status route used by the web proxy
 - `GET http://localhost:5000/openapi/v1.json`: development OpenAPI document
 

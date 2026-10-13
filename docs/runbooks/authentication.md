@@ -35,7 +35,7 @@ Routine `restart keycloak` or Compose/Aspire stop/start preserves PostgreSQL use
 | Probe               | Success means                                               | Failure behavior                                                               |
 | ------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | API `/alive`        | Process responds                                            | Independent of MongoDB, Redis and Keycloak                                     |
-| API `/health`       | MongoDB ping and fresh exact-issuer metadata/JWKS work      | 503, no dependency details; auth probe has an overall five-second deadline     |
+| API `/health`       | MongoDB is a writable, transaction-capable replica set and fresh exact-issuer metadata/JWKS work | 503, no dependency details; auth probe has an overall five-second deadline |
 | Web `/health/live`  | Process responds                                            | No external calls or secret requirements                                       |
 | Web `/health/ready` | Authenticated Redis PING plus exact OIDC metadata/JWKS work | 503 with only `unavailable`, five-second overall bound; no stale healthy cache |
 
