@@ -1,5 +1,6 @@
 using ExpenseTracker.Infrastructure.Persistence;
 using MongoDB.Bson;
+using Xunit;
 
 namespace ExpenseTracker.UnitTests.Persistence;
 
