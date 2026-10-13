@@ -157,7 +157,9 @@ Account/category/transaction mutations use `ILedgerWriteCoordinator` and Mongo
 multi-document transactions. Authoritative reference reads and reference-document
 writes prevent snapshot write skew with archive/type changes across API instances.
 The driver retries transient transaction conflicts and revalidates the winning
-reference state. Internal reference revisions do not alter public resource versions.
+reference state. An unresolved commit acknowledgement is never converted into a
+retryable `409`; clients must reconcile current ledger state before submitting a
+new create. Internal reference revisions do not alter public resource versions.
 Mongo **must be a replica set**: standalone Mongo cannot execute ledger writes.
 Compose and Aspire bootstrap a single-node `rs0` with private node authentication;
 both use `directConnection=true` for local/container addressing. This local topology

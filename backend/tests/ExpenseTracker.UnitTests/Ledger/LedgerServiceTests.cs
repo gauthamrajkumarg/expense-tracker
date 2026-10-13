@@ -2,6 +2,7 @@ using ExpenseTracker.Application.Accounts;
 using ExpenseTracker.Application.Categories;
 using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Application.Ledger;
+using ExpenseTracker.Application.Transactions;
 using ExpenseTracker.Domain.Common;
 using ExpenseTracker.Testing;
 using Xunit;
@@ -60,6 +61,25 @@ public sealed class LedgerServiceTests
         await Assert.ThrowsAsync<LedgerNotFoundException>(() => service.GetAsync(Other, created.Id, default));
         await Assert.ThrowsAsync<LedgerNotFoundException>(() => service.UpdateAsync(Other, created.Id, new("Other", "income", 1), default));
         await Assert.ThrowsAsync<LedgerNotFoundException>(() => service.ArchiveAsync(Other, created.Id, 1, default));
+    }
+
+    [Fact]
+    public async Task Summary_formats_available_balance_beyond_decimal_range_exactly()
+    {
+        var accounts = new InMemoryFinancialAccountRepository();
+        var categories = new InMemoryCategoryRepository();
+        var writes = new InMemoryLedgerWriteCoordinator();
+        var accountService = new FinancialAccountService(accounts, new FixedClock(), writes);
+        var categoryService = new CategoryService(categories, new ReferencedCategoryUsage(Owner), new FixedClock(), writes);
+        var transactions = new InMemoryTransactionRepository(accounts, categories);
+        var transactionService = new TransactionService(transactions, accounts, categories, writes, new FixedClock());
+        var account = await accountService.CreateAsync(Owner, new("Wallet", "cash", "USD", "79228162514264337593543950335"), default);
+        var category = await categoryService.CreateAsync(Owner, new("Salary", "income"), default);
+        await transactionService.CreateAsync(Owner, new(account.Id, category.Id, "income", "1", new DateOnly(2026, 10, 13)), default);
+
+        var summary = await new LedgerSummaryQueries(transactions, accounts, writes).GetAsync(Owner, default);
+
+        Assert.Equal("79228162514264337593543950336", Assert.Single(summary.Accounts).Available);
     }
 
     private sealed class FixedClock : TimeProvider

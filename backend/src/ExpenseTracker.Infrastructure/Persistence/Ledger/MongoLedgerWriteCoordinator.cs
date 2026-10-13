@@ -23,12 +23,14 @@ public sealed class MongoLedgerWriteCoordinator(IMongoClient client, LedgerIndex
             return await handle.WithTransactionAsync((_, ct) => operation(ct),
                 new TransactionOptions(readConcern: ReadConcern.Snapshot, writeConcern: WriteConcern.WMajority), cancellationToken);
         }
-        catch (MongoException error) when (error.HasErrorLabel("TransientTransactionError") || error.HasErrorLabel("UnknownTransactionCommitResult"))
+        catch (MongoException error) when (IsRetryableConflict(error))
         {
             throw new LedgerConflictException("The ledger changed. Reload and retry with its current version.");
         }
         finally { session.Current = null; }
     }
+
+    internal static bool IsRetryableConflict(MongoException error) => error.HasErrorLabel("TransientTransactionError");
 }
 
 internal static class MongoLedgerReads
