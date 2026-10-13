@@ -114,8 +114,11 @@ public sealed class MongoTransactionRepository(IMongoDatabase database, LedgerIn
         // causing the driver's transaction retry to re-read the winning reference state.
         await accounts.UpdateOneAsync(session.Require(), accountFilter, Builders<FinancialAccountDocument>.Update.Inc(a => a.ReferenceRevision, 1),
             new UpdateOptions { Collation = Collation.Simple }, ct);
-        await categories.UpdateOneAsync(session.Require(), categoryFilter, Builders<CategoryDocument>.Update.Inc(c => c.ReferenceRevision, 1),
-            new UpdateOptions { Collation = Collation.Simple }, ct);
+        // System categories are immutable shared references. Writing their global
+        // document would create cross-owner contention without guarding any race.
+        if (category.Owner is not null)
+            await categories.UpdateOneAsync(session.Require(), categoryFilter, Builders<CategoryDocument>.Update.Inc(c => c.ReferenceRevision, 1),
+                new UpdateOptions { Collation = Collation.Simple }, ct);
     }
 
     internal static FilterDefinition<TransactionDocument> OwnerFilter(UserIdentity owner) =>

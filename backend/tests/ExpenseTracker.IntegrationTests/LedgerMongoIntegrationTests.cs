@@ -34,7 +34,11 @@ public sealed class LedgerMongoIntegrationTests
         await using var fixture = await Fixture.Create(); var scope = fixture.Scope(); var (account, category) = await scope.References();
         var first = await scope.Transactions.CreateAsync(Owner, Command(account, category) with { Amount = "1.25", Merchant = "Café   North", Note = "Receipt [42]" }, default);
         await scope.Transactions.CreateAsync(Owner, Command(account, category) with { Amount = "2.75", Merchant = "Cafe South", Note = "Second" }, default);
-        await scope.Transactions.CreateAsync(Owner, new(account, SystemCategories.All.First(c => c.Type == "income").Id, "income", "10", new(2026, 10, 6)), default);
+        var systemIncome = SystemCategories.All.First(c => c.Type == "income").Id;
+        await scope.Transactions.CreateAsync(Owner, new(account, systemIncome, "income", "10", new(2026, 10, 6)), default);
+        var systemCategory = await fixture.Database.GetCollection<CategoryDocument>("categories")
+            .Find(new BsonDocument("_id", systemIncome.ToString("D"))).SingleAsync();
+        Assert.Equal(0, systemCategory.ReferenceRevision);
         Assert.Equal(first.Id, Assert.Single((await scope.Queries.ListAsync(Owner, new(Query: "café north"), null, 1, default)).Items).Id);
         Assert.Equal(first.Id, Assert.Single((await scope.Queries.ListAsync(Owner, new(Query: "[42]"), null, 1, default)).Items).Id);
         Assert.Empty((await scope.Queries.ListAsync(Owner, new(Query: ".*"), null, 10, default)).Items);
