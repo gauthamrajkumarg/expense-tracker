@@ -89,6 +89,35 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
     setNotice(message);
     setAttempt((count) => count + 1);
   }
+  async function reconcileAmbiguousCreate() {
+    try {
+      const page = await transactionApi.list({ limit: 50 });
+      if (!mounted.current) return;
+      navigate(
+        {
+          accountId: "",
+          categoryId: "",
+          transactionType: "",
+          currency: "",
+          from: "",
+          to: "",
+          cursor: "",
+          limit: "",
+          query: "",
+        },
+        false,
+      );
+      setResult({ key: `:${attempt}`, page });
+      setNotice(
+        "Recent transactions reloaded. Check the list before adding this transaction again.",
+      );
+    } catch {
+      if (mounted.current)
+        setNotice(
+          "Recent transactions could not be reloaded. Reload the page before adding this transaction again.",
+        );
+    }
+  }
   function openEditor(
     transaction: Transaction | "create",
     button: HTMLElement,
@@ -162,6 +191,7 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
       <QuickEntry
         accounts={references?.accounts}
         disabled={!references || editor !== null || deleting !== null}
+        onAmbiguousCreate={reconcileAmbiguousCreate}
         onSaved={() => {
           if (query.cursor) navigate({ cursor: "" }, false);
           refresh("Transaction saved.");
@@ -271,6 +301,7 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
             initialDraft={editor === "create" ? undefined : editor}
             {...references}
             onPendingChange={setPending}
+            onAmbiguousCreate={reconcileAmbiguousCreate}
             onSaved={() => {
               trigger.current = add.current;
               setPending(false);

@@ -178,6 +178,57 @@ it("opens editor, traps focus, closes with Escape and returns focus to its trigg
   await waitFor(() => expect(trigger).toHaveFocus());
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
+it("reloads unfiltered recent history before releasing an ambiguous create", async () => {
+  let createAttempted = false;
+  const transactionQueries: string[] = [];
+  installTransactions(async (request) => {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/api/transactions") {
+      createAttempted = true;
+      throw new Error("response lost");
+    }
+    if (request.method === "GET" && url.pathname === "/api/transactions") {
+      transactionQueries.push(url.search);
+      if (createAttempted)
+        return Response.json({
+          items: [{ ...transaction, note: "Possibly saved transaction" }],
+          nextCursor: null,
+        });
+    }
+  });
+  window.history.replaceState(null, "", "/?query=old-filter");
+  render(<TransactionWorkspace />);
+  await screen.findByRole("table");
+  await userEvent.click(
+    screen.getByRole("button", { name: "Add transaction" }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Add transaction" });
+  await userEvent.selectOptions(
+    within(dialog).getByRole("combobox", { name: "Account" }),
+    account.id,
+  );
+  await userEvent.selectOptions(
+    within(dialog).getByRole("combobox", { name: "Category" }),
+    category.id,
+  );
+  await userEvent.type(
+    within(dialog).getByRole("textbox", { name: "Amount" }),
+    "12",
+  );
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Save transaction" }),
+  );
+  expect(
+    await within(dialog).findByText(
+      /could not confirm whether this transaction was saved/i,
+    ),
+  ).toBeInTheDocument();
+  expect(transactionQueries.at(-1)).toBe("?limit=50");
+  expect(window.location.search).toBe("");
+  expect(
+    await screen.findAllByText("Possibly saved transaction"),
+  ).not.toHaveLength(0);
+});
 it("requires delete confirmation, uses current version and restores focus after cancellation", async () => {
   let deleted = false;
   installTransactions(async (request) => {

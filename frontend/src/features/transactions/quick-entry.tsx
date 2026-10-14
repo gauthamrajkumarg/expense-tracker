@@ -14,10 +14,12 @@ import type { InterpretationDraft, Transaction } from "./types";
 export function QuickEntry({
   disabled = false,
   onSaved,
+  onAmbiguousCreate,
   accounts = [],
 }: {
   disabled?: boolean;
   onSaved: (transaction: Transaction) => void;
+  onAmbiguousCreate?: () => Promise<void> | void;
   accounts?: Account[];
 }) {
   const [text, setText] = useState("");
@@ -186,6 +188,7 @@ export function QuickEntry({
           <TransactionPreview
             draft={draft}
             onPendingChange={setSaving}
+            onAmbiguousCreate={onAmbiguousCreate}
             onSaved={(transaction) => {
               setDraft(null);
               setSaving(false);

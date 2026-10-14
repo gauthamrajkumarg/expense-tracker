@@ -14,6 +14,7 @@ export class LedgerError extends Error {
     public status: number,
     public fields: FieldErrors = {},
     message?: string,
+    public ambiguousCreate = false,
   ) {
     super(
       message ??

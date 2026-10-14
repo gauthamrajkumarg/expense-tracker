@@ -17,6 +17,8 @@ public sealed class DeterministicTransactionDraftInterpreter(IFinancialAccountRe
     public const int MaximumTextLength = 500;
     private const string ReviewWarning = "Review this suggestion before saving.";
     private static readonly Regex UnsupportedOperations = Rule(@"\b(transfer|transfers|split|splits|refund|refunds|fee|fees|plus|minus|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|hundred|thousand)\b");
+    private static readonly Regex SafeUnsupportedOperation = Rule(
+        @"^\s*(?:transfer|transfers|split|splits)\s+(?<amount>[0-9]+(?:[.,][0-9]+)*)\s*(?<currency>[A-Z]{3}|[€£₹฿])\s*$");
     private static readonly Regex TailCurrencyTokens = Rule(@"(?<![\p{L}])[A-Z]{3}(?![\p{L}])|[€£₹฿$¥]");
     // Anchored, intentionally narrow grammar: no extraction from arbitrary prose or OCR.
     private static readonly Regex SingleTransaction = Rule(
@@ -36,7 +38,8 @@ public sealed class DeterministicTransactionDraftInterpreter(IFinancialAccountRe
             throw new DomainValidationException("locale", "Choose a supported Quick Entry locale.");
         if (request.LocalDate == default(DateOnly)) throw new DomainValidationException("localDate", "A valid local calendar date is required.");
         var text = request.Text.Trim();
-        if (request.Text.Any(char.IsControl) || UnsupportedOperations.IsMatch(text)) return UnsupportedDraft();
+        if (request.Text.Any(char.IsControl)) return UnsupportedDraft();
+        if (UnsupportedOperations.IsMatch(text)) return ParseUnsupportedOperation(text, request.Locale);
         var match = SingleTransaction.Match(text);
         if (!match.Success || match.Groups["account"].Captures.Count > 1 || match.Groups["category"].Captures.Count > 1)
             return UnsupportedDraft();
@@ -202,10 +205,38 @@ public sealed class DeterministicTransactionDraftInterpreter(IFinancialAccountRe
     private static DraftField<string> Explicit(string value) => new(value, "explicit", "high");
     private static DraftField<string> Suggested(string value, string source) => new(value, source, "medium", ReviewWarning);
     private static DraftField<string> Unresolved(string warning) => new(null, "unresolved", "none", warning);
-    private static TransactionDraft UnsupportedDraft()
+    private static TransactionDraft ParseUnsupportedOperation(string text, string? locale)
+    {
+        var match = SafeUnsupportedOperation.Match(text);
+        if (!match.Success) return UnsupportedDraft();
+        var normalized = NormalizeAmount(match.Groups["amount"].Value, locale);
+        if (normalized is null) return UnsupportedDraft();
+        try
+        {
+            var value = DecimalAmount.Parse(normalized, "amount");
+            if (value <= 0) return UnsupportedDraft();
+            var amount = Explicit(value.ToString("0.############################", CultureInfo.InvariantCulture));
+            var token = match.Groups["currency"].Value;
+            var currency = Explicit(CurrencyCode.Create(token switch
+            {
+                "€" => "EUR",
+                "£" => "GBP",
+                "₹" => "INR",
+                "฿" => "THB",
+                _ => token
+            }).Value);
+            return UnsupportedDraft(amount, currency);
+        }
+        catch (DomainValidationException) { return UnsupportedDraft(); }
+    }
+
+    private static TransactionDraft UnsupportedDraft(DraftField<string>? amount = null, DraftField<string>? currency = null)
     {
         var field = Unresolved("Unsupported or ambiguous input. Enter this field manually.");
-        return new(field, field, field, field, field, field, field, true, true,
-            ["This entry is unsupported or ambiguous. Use the manual form and review every field."]);
+        var warning = amount is null && currency is null
+            ? "This entry is unsupported or ambiguous. Use the manual form and review every field."
+            : "This operation is unsupported. Review the recognized amount and currency, then complete the manual form.";
+        return new(amount ?? field, currency ?? field, field, field, field, field, field, true, true,
+            [warning]);
     }
 }

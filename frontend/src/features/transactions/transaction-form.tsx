@@ -27,6 +27,7 @@ export function TransactionForm({
   accounts: suppliedAccounts,
   categories: suppliedCategories,
   onPendingChange,
+  onAmbiguousCreate,
   captureReview = false,
 }: {
   initialDraft?: TransactionDraft;
@@ -35,6 +36,7 @@ export function TransactionForm({
   accounts?: Account[];
   categories?: Category[];
   onPendingChange?: (pending: boolean) => void;
+  onAmbiguousCreate?: () => Promise<void> | void;
   captureReview?: boolean;
 }) {
   const [value, setValue] = useState<NewTransaction>(() => ({
@@ -160,6 +162,12 @@ export function TransactionForm({
               })();
       if (mounted.current) onSaved(saved);
     } catch (error) {
+      if (
+        mode === "create" &&
+        error instanceof LedgerError &&
+        error.ambiguousCreate
+      )
+        await onAmbiguousCreate?.();
       if (mounted.current) setError(error as LedgerError);
     } finally {
       if (mounted.current) setBusy(false);

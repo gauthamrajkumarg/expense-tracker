@@ -80,6 +80,7 @@ export const transactionApi = {
           error.status,
           error.fields,
           "We could not confirm whether this transaction was saved. Check recent transactions before adding it again.",
+          true,
         );
       }
       throw error;

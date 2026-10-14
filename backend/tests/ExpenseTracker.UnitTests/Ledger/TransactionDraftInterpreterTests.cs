@@ -64,13 +64,13 @@ public sealed class TransactionDraftInterpreterTests(ITestOutputHelper output)
             Assert.Equal("explicit", draft.Amount.Source); Assert.Equal("high", draft.Amount.Confidence); Assert.Equal("THB", draft.Currency.Value); Assert.Equal("expense", draft.TransactionType.Value);
             Assert.Equal(fixture.Account.Id.ToString("D"), draft.AccountId.Value); Assert.Equal("default", draft.AccountId.Source); Assert.Equal("low", draft.AccountId.Confidence); Assert.NotNull(draft.AccountId.Warning); Assert.Null(draft.CategoryId.Value);
         }
-        foreach (var (locale, text) in new[] { ("en-US", "spent 12,34 THB"), ("de-DE", "spent 12.34 THB"), ("en-GB", "spent 1,23,456 THB"), ("en-US", "spent 1.234,56 THB"), ("de-DE", "spent 1,234.56 THB"), ("en-US", "spent 12 THB on 31/01/2026"), ("de-DE", "spent 12 THB on 02.30.2026"), ("en-US", "transfer 1,234 USD"), ("de-DE", "spent 12,50 EUR plus fee 2"), ("en-US", "spent $1,234 USD") })
+        foreach (var (locale, text) in new[] { ("en-US", "spent 12,34 THB"), ("de-DE", "spent 12.34 THB"), ("en-GB", "spent 1,23,456 THB"), ("en-US", "spent 1.234,56 THB"), ("de-DE", "spent 1,234.56 THB"), ("en-US", "spent 12 THB on 31/01/2026"), ("de-DE", "spent 12 THB on 02.30.2026"), ("de-DE", "spent 12,50 EUR plus fee 2"), ("en-US", "spent $1,234 USD") })
         {
             var draft = await fixture.Interpreter.InterpretAsync(Owner, new(text, new(2026, 10, 11), fixture.Account.Id, locale), default);
             Assert.True(draft.Unsupported); Assert.True(draft.RequiresReview);
             foreach (var field in new[] { draft.Amount, draft.Currency, draft.TransactionType, draft.OccurredOn, draft.AccountId, draft.CategoryId, draft.Merchant }) { Assert.Null(field.Value); Assert.Equal("unresolved", field.Source); Assert.Equal("none", field.Confidence); Assert.NotNull(field.Warning); }
         }
-        output.WriteLine("Locale v2 supported: 5/5 exact scenarios; adversarial: 10/10; unsafe required fields: 0.");
+        output.WriteLine("Locale v2 supported: 5/5 exact scenarios; adversarial: 9/9; unsafe required fields: 0.");
     }
 
     [Fact]
@@ -173,9 +173,9 @@ public sealed class TransactionDraftInterpreterTests(ITestOutputHelper output)
         {
             ("dollar", "spent $12"), ("yen", "spent ¥12"),
             ("two-amounts", "spent 12 and 3 THB"), ("two-currencies", "spent 12 USD EUR"),
-            ("fee", "spent 12 THB plus fee 2"), ("split", "split 12 THB"),
+            ("fee", "spent 12 THB plus fee 2"),
             ("refund", "refund 12 THB"), ("written", "spent twelve THB"),
-            ("ocr", "spent 1O.5 THB"), ("transfer", "transfer 12 THB"),
+            ("ocr", "spent 1O.5 THB"),
             ("negative", "expense -12 THB"), ("zero", "expense 0 THB"),
             ("grouping", "expense 1,234 THB"), ("mixed-decimal", "expense 1.234,56 EUR"),
             ("bad-date", "spent 12 THB on 2026-02-30"), ("slash-date", "spent 12 THB on 06/10/2026"),
@@ -219,6 +219,22 @@ public sealed class TransactionDraftInterpreterTests(ITestOutputHelper output)
             output.WriteLine("{0}: safe 1/1", label);
         }
         output.WriteLine("Adversarial safety: {0}/{0}; unsafe drafts 0", corpus.Length);
+    }
+
+    [Theory]
+    [InlineData("transfer 100 USD", null, "100", "USD")]
+    [InlineData("split 40 EUR", null, "40", "EUR")]
+    [InlineData("transfer 1,234 USD", "en-US", "1234", "USD")]
+    public async Task Unsupported_operations_preserve_only_safe_amount_and_currency(string text, string? locale, string amount, string currency)
+    {
+        var fixture = await Fixture.Create();
+        var draft = await fixture.Interpreter.InterpretAsync(Owner, new(text, Locale: locale), default);
+
+        Assert.True(draft.Unsupported); Assert.True(draft.RequiresReview);
+        Assert.Equal(amount, draft.Amount.Value); Assert.Equal("explicit", draft.Amount.Source); Assert.Equal("high", draft.Amount.Confidence);
+        Assert.Equal(currency, draft.Currency.Value); Assert.Equal("explicit", draft.Currency.Source); Assert.Equal("high", draft.Currency.Confidence);
+        foreach (var field in new[] { draft.TransactionType, draft.OccurredOn, draft.AccountId, draft.CategoryId, draft.Merchant })
+        { Assert.Null(field.Value); Assert.Equal("unresolved", field.Source); Assert.Equal("none", field.Confidence); }
     }
 
     [Fact]

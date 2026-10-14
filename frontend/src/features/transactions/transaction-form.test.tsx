@@ -93,6 +93,41 @@ it("sends merchant and note independently", async () => {
     }),
   );
 });
+it("reconciles recent history before allowing another create after an ambiguous failure", async () => {
+  let releaseReconciliation!: () => void;
+  const reconciliation = new Promise<void>((resolve) => {
+    releaseReconciliation = resolve;
+  });
+  const onAmbiguousCreate = vi.fn(() => reconciliation);
+  installTransactions(async (request) => {
+    if (request.method === "POST") throw new Error("connection lost");
+    return undefined;
+  });
+  render(
+    <TransactionForm
+      mode="create"
+      initialDraft={transaction}
+      onSaved={() => undefined}
+      onAmbiguousCreate={onAmbiguousCreate}
+    />,
+  );
+  await screen.findByRole("combobox", { name: "Account" });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save transaction" }),
+  );
+  await waitFor(() => expect(onAmbiguousCreate).toHaveBeenCalledOnce());
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  releaseReconciliation();
+  expect(
+    await screen.findByText(
+      /could not confirm whether this transaction was saved/i,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Save transaction" }),
+  ).toBeEnabled();
+});
 it("derives currency from account and exposes only categories compatible with type", async () => {
   let body: unknown;
   installTransactions(async (request) => {

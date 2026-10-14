@@ -6,10 +6,12 @@ export function TransactionPreview({
   draft,
   onSaved,
   onPendingChange,
+  onAmbiguousCreate,
 }: {
   draft: InterpretationDraft;
   onSaved: (transaction: Transaction) => void;
   onPendingChange: (pending: boolean) => void;
+  onAmbiguousCreate?: () => Promise<void> | void;
 }) {
   const fields = [
     ["Amount", draft.amount],
@@ -52,6 +54,7 @@ export function TransactionPreview({
         captureReview
         onSaved={onSaved}
         onPendingChange={onPendingChange}
+        onAmbiguousCreate={onAmbiguousCreate}
         initialDraft={{
           amount: draft.amount.value ?? "",
           currency: draft.currency.value ?? undefined,
