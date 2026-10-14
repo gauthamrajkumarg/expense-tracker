@@ -17,41 +17,28 @@ public sealed class MongoTransactionRepository(IMongoDatabase database, LedgerIn
     public async Task<IReadOnlyList<AccountTransactionTotals>> TotalsAsync(UserIdentity owner, CancellationToken cancellationToken)
     {
         await indexes.EnsureAsync(cancellationToken);
-        PipelineDefinition<TransactionDocument, BsonDocument> pipeline = new BsonDocument[]
+        var projection = Builders<TransactionDocument>.Projection.Expression(transaction => new TransactionTotalDocument(
+            transaction.AccountId, transaction.Currency, transaction.TransactionType, transaction.Amount));
+        using var cursor = await transactions.FindLedger(session, LiveFilter(owner)).Project(projection)
+            .ToCursorAsync(cancellationToken);
+        var totals = new Dictionary<(Guid AccountId, string Currency), (ExactDecimal Income, ExactDecimal Expense)>();
+        while (await cursor.MoveNextAsync(cancellationToken))
         {
-            new("$match", new BsonDocument
+            foreach (var transaction in cursor.Current)
             {
-                { "owner.issuer", owner.Issuer },
-                { "owner.subject", owner.Subject },
-                { "isDeleted", false }
-            }),
-            new("$group", new BsonDocument
-            {
-                { "_id", new BsonDocument { { "accountId", "$accountId" }, { "currency", "$currency" } } },
-                { "income", SumForType("income") },
-                { "expense", SumForType("expense") }
-            }),
-            new("$project", new BsonDocument
-            {
-                { "accountId", "$_id.accountId" },
-                { "currency", "$_id.currency" },
-                { "income", new BsonDocument("$toString", "$income") },
-                { "expense", new BsonDocument("$toString", "$expense") },
-                { "_id", 0 }
-            })
-        };
-        var totals = await transactions.Aggregate(session.Require(), pipeline,
-            new AggregateOptions { Collation = Collation.Simple }, cancellationToken).ToListAsync(cancellationToken);
-        return totals.Select(total => new AccountTransactionTotals(
-            Guid.Parse(total["accountId"].AsString), total["currency"].AsString,
-            ExactDecimal.Parse(total["income"].AsString).ToString(),
-            ExactDecimal.Parse(total["expense"].AsString).ToString())).ToArray();
+                var key = (Guid.Parse(transaction.AccountId), transaction.Currency);
+                var current = totals.GetValueOrDefault(key, (ExactDecimal.Zero, ExactDecimal.Zero));
+                var amount = ExactDecimal.FromDecimal(transaction.Amount);
+                totals[key] = transaction.TransactionType == "income"
+                    ? (current.Income + amount, current.Expense)
+                    : (current.Income, current.Expense + amount);
+            }
+        }
+        return totals.Select(total => new AccountTransactionTotals(total.Key.AccountId, total.Key.Currency,
+            total.Value.Income.ToString(), total.Value.Expense.ToString())).ToArray();
     }
 
-    private static BsonDocument SumForType(string transactionType) => new("$sum", new BsonDocument("$cond", new BsonArray
-    {
-        new BsonDocument("$eq", new BsonArray { "$transactionType", transactionType }), "$amount", 0
-    }));
+    private sealed record TransactionTotalDocument(string AccountId, string Currency, string TransactionType, decimal Amount);
 
     public async Task<FinancialTransaction?> FindAsync(UserIdentity owner, Guid id, CancellationToken cancellationToken)
     {
