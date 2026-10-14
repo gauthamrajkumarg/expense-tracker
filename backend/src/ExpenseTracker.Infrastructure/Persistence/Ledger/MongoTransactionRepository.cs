@@ -27,7 +27,7 @@ public sealed class MongoTransactionRepository(IMongoDatabase database, LedgerIn
             foreach (var transaction in cursor.Current)
             {
                 var key = (Guid.Parse(transaction.AccountId), transaction.Currency);
-                var current = totals.GetValueOrDefault(key, (ExactDecimal.Zero, ExactDecimal.Zero));
+                var current = totals.GetValueOrDefault(key, (Income: ExactDecimal.Zero, Expense: ExactDecimal.Zero));
                 var amount = ExactDecimal.FromDecimal(transaction.Amount);
                 totals[key] = transaction.TransactionType == "income"
                     ? (current.Income + amount, current.Expense)
