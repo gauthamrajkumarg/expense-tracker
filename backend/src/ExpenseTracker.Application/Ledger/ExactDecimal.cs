@@ -39,7 +39,15 @@ public readonly record struct ExactDecimal
         var decimalIndex = mantissa.IndexOf('.');
         var scale = (decimalIndex < 0 ? 0 : mantissa.Length - decimalIndex - 1) - exponent;
         var digits = decimalIndex < 0 ? mantissa : mantissa.Remove(decimalIndex, 1);
-        var significand = BigInteger.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture);
+        BigInteger significand;
+        try
+        {
+            significand = BigInteger.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture);
+        }
+        catch (FormatException error)
+        {
+            throw new FormatException($"Exact decimal '{value}' produced invalid significand '{digits}'.", error);
+        }
         if (scale < 0)
         {
             significand *= BigInteger.Pow(10, -scale);
