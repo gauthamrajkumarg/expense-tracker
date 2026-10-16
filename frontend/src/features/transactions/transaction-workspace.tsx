@@ -107,7 +107,9 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
         },
         false,
       );
-      setResult({ key: `:${attempt}`, page });
+      const nextAttempt = attempt + 1;
+      setAttempt(nextAttempt);
+      setResult({ key: `:${nextAttempt}`, page });
       setNotice(
         "Recent transactions reloaded. Check the list before adding this transaction again.",
       );

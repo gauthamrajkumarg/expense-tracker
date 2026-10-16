@@ -85,6 +85,34 @@ it("maintains profile and account after onboarding with versioned writes and imm
     "?version=2",
   ]);
 });
+it("refreshes workspace references after reloading a conflicting additional account", async () => {
+  let accountReads = 0;
+  installLedgerApi(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (request.method === "POST" && path === "/api/accounts")
+      return Response.json({}, { status: 409 });
+    if (request.method === "GET" && path === "/api/accounts") {
+      accountReads++;
+      return Response.json([account]);
+    }
+    if (path === "/api/transactions")
+      return Response.json({ items: [], nextCursor: null });
+    if (path === "/api/transactions/summary")
+      return Response.json({ accounts: [] });
+  });
+  render(<OnboardingFlow />);
+  await screen.findByRole("heading", { name: "Your ledger, Sam" });
+  const before = accountReads;
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "Account name" }),
+    "Everyday",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Add account" }));
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Reload accounts" }),
+  );
+  await waitFor(() => expect(accountReads).toBeGreaterThanOrEqual(before + 2));
+});
 it("keeps profile homeCurrency errors on the profile field", async () => {
   installLedgerApi(async (request) =>
     request.method === "PUT"

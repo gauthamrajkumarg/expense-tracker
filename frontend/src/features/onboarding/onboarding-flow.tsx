@@ -266,11 +266,12 @@ export function OnboardingFlow({
             </summary>
             <AccountForm
               initialCurrency={data.profile.homeCurrency ?? ""}
-              onReloaded={(accounts) =>
+              onReloaded={(accounts) => {
                 setData((current) =>
                   current ? { ...current, accounts } : current,
-                )
-              }
+                );
+                setRevision((value) => value + 1);
+              }}
               onCreated={(account) => {
                 setRevision((value) => value + 1);
                 setData((current) =>

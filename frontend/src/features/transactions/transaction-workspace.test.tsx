@@ -180,6 +180,7 @@ it("opens editor, traps focus, closes with Escape and returns focus to its trigg
 });
 it("reloads unfiltered recent history before releasing an ambiguous create", async () => {
   let createAttempted = false;
+  let summaryReads = 0;
   const transactionQueries: string[] = [];
   installTransactions(async (request) => {
     const url = new URL(request.url);
@@ -194,6 +195,10 @@ it("reloads unfiltered recent history before releasing an ambiguous create", asy
           items: [{ ...transaction, note: "Possibly saved transaction" }],
           nextCursor: null,
         });
+    }
+    if (url.pathname === "/api/transactions/summary") {
+      summaryReads++;
+      return Response.json({ accounts: [] });
     }
   });
   window.history.replaceState(null, "", "/?query=old-filter");
@@ -228,6 +233,7 @@ it("reloads unfiltered recent history before releasing an ambiguous create", asy
   expect(
     await screen.findAllByText("Possibly saved transaction"),
   ).not.toHaveLength(0);
+  await waitFor(() => expect(summaryReads).toBeGreaterThanOrEqual(2));
 });
 it("requires delete confirmation, uses current version and restores focus after cancellation", async () => {
   let deleted = false;

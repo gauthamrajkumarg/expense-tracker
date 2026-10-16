@@ -98,6 +98,7 @@ export function CategoryManager({
       setNotice(
         "Latest categories loaded. Review your values before saving again.",
       );
+      onChanged?.();
     } catch (error) {
       setError(error as LedgerError);
     } finally {

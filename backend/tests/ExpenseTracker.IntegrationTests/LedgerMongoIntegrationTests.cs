@@ -67,11 +67,12 @@ public sealed class LedgerMongoIntegrationTests
         const string maximum = "79228162514264337593543950335";
         await scope.Transactions.CreateAsync(Owner, new(account, income, "income", maximum, new(2026, 10, 13)), default);
         await scope.Transactions.CreateAsync(Owner, new(account, income, "income", maximum, new(2026, 10, 13)), default);
+        await scope.Transactions.CreateAsync(Owner, new(account, income, "income", "0.0000000000000000000000000001", new(2026, 10, 13)), default);
 
         var summary = Assert.Single((await new LedgerSummaryQueries(scope.Repository, scope.AccountRepository, scope.Writes)
             .GetAsync(Owner, default)).Accounts);
 
-        Assert.Equal("158456325028528675187087900670", summary.Income);
+        Assert.Equal("158456325028528675187087900670.0000000000000000000000000001", summary.Income);
         Assert.Equal(summary.Income, summary.Available);
     }
 

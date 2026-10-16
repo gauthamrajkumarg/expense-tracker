@@ -77,6 +77,7 @@ it("edits and archives personal categories using their current version", async (
 });
 it("preserves rejected values, focuses name, and reloads conflicts without silently retrying writes", async () => {
   let status = 400;
+  const onChanged = vi.fn();
   installLedgerApi(async (request) =>
     request.method === "POST"
       ? Response.json(
@@ -85,7 +86,9 @@ it("preserves rejected values, focuses name, and reloads conflicts without silen
         )
       : undefined,
   );
-  render(<CategoryManager initialCategories={[category]} />);
+  render(
+    <CategoryManager initialCategories={[category]} onChanged={onChanged} />,
+  );
   await userEvent.type(
     screen.getByRole("textbox", { name: "Category name" }),
     "Travel",
@@ -108,4 +111,5 @@ it("preserves rejected values, focuses name, and reloads conflicts without silen
     "Travel",
   );
   expect(screen.getByRole("status")).toHaveTextContent(/review/i);
+  expect(onChanged).toHaveBeenCalledOnce();
 });
