@@ -124,7 +124,7 @@ export function AccountForm({
     setPending(true);
     setNotice("");
     try {
-      const accounts = await ledgerApi.accounts();
+      const accounts = await ledgerApi.accounts(true);
       onReloaded?.(accounts);
       setError(null);
       setNotice(

@@ -52,13 +52,17 @@ it.each([
   },
 );
 it("reloads conflicting accounts without discarding the current creation draft", async () => {
-  installLedgerApi(async (request) =>
-    request.method === "POST"
-      ? Response.json({}, { status: 409 })
-      : new URL(request.url).pathname === "/api/accounts"
-        ? Response.json([account])
-        : undefined,
-  );
+  installLedgerApi(async (request) => {
+    if (request.method === "POST") return Response.json({}, { status: 409 });
+    const url = new URL(request.url);
+    if (url.pathname === "/api/accounts") {
+      expect(url.searchParams.get("includeArchived")).toBe("true");
+      return Response.json([
+        account,
+        { ...account, id: "archived", name: "Old account", status: "archived" },
+      ]);
+    }
+  });
   const latest: string[] = [];
   render(
     <AccountForm
@@ -80,7 +84,7 @@ it("reloads conflicting accounts without discarding the current creation draft",
   expect(screen.getByRole("textbox", { name: "Account name" })).toHaveValue(
     "Everyday",
   );
-  expect(latest).toEqual(["Everyday"]);
+  expect(latest).toEqual(["Everyday", "Old account"]);
   expect(screen.getByRole("status")).toHaveTextContent(/review/i);
 });
 it("keeps account currency explicit and retains server-invalid values before successful creation", async () => {

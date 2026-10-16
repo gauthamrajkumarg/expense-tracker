@@ -152,6 +152,13 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
       ) {
         try {
           const page = await transactionApi.list({ limit: 50 });
+          let latest: Transaction | undefined;
+          try {
+            latest = await transactionApi.get(deleting.id);
+          } catch (verificationError) {
+            if ((verificationError as LedgerError).status !== 404)
+              throw verificationError;
+          }
           if (!mounted.current) return;
           navigate(
             {
@@ -170,7 +177,6 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
           const nextAttempt = attempt + 1;
           setAttempt(nextAttempt);
           setResult({ key: `:${nextAttempt}`, page });
-          const latest = page.items.find((item) => item.id === deleting.id);
           if (latest) {
             setDeleting(latest);
             setDeleteError(

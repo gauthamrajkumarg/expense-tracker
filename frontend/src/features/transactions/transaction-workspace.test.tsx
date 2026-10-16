@@ -274,6 +274,12 @@ it("reconciles history and summaries after an ambiguous delete", async () => {
         items: deleteAttempted ? [] : [transaction],
         nextCursor: null,
       });
+    if (
+      request.method === "GET" &&
+      url.pathname === `/api/transactions/${transaction.id}` &&
+      deleteAttempted
+    )
+      return Response.json({}, { status: 404 });
     if (url.pathname === "/api/transactions/summary") {
       summaryReads++;
       return Response.json({ accounts: [] });
@@ -293,6 +299,42 @@ it("reconciles history and summaries after an ambiguous delete", async () => {
   ).not.toBeInTheDocument();
   expect(await screen.findByText(/No transactions/)).toBeInTheDocument();
   await waitFor(() => expect(summaryReads).toBeGreaterThanOrEqual(2));
+});
+it("keeps an ambiguously deleted transaction open when its id still exists outside the refreshed page", async () => {
+  let deleteAttempted = false;
+  installTransactions(async (request) => {
+    const url = new URL(request.url);
+    if (request.method === "DELETE") {
+      deleteAttempted = true;
+      return new Response(null, { status: 500 });
+    }
+    if (
+      deleteAttempted &&
+      request.method === "GET" &&
+      url.pathname === "/api/transactions"
+    )
+      return Response.json({ items: [], nextCursor: null });
+    if (
+      deleteAttempted &&
+      request.method === "GET" &&
+      url.pathname === `/api/transactions/${transaction.id}`
+    )
+      return Response.json({ ...transaction, version: 2 });
+  });
+  render(<TransactionWorkspace />);
+  await userEvent.click(
+    within(await screen.findByRole("table")).getByRole("button", {
+      name: /Delete/,
+    }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Delete transaction" }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: /Delete/ });
+  expect(within(dialog).getByText(/could not confirm/i)).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("button", { name: "Delete transaction" }),
+  ).toBeEnabled();
 });
 it("keeps server filters and pagination in URL and restores them on browser navigation", async () => {
   const queries: string[] = [];
