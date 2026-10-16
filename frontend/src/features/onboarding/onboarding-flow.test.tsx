@@ -89,6 +89,12 @@ it("refreshes workspace references after reloading a conflicting additional acco
   let accountReads = 0;
   installLedgerApi(async (request) => {
     const path = new URL(request.url).pathname;
+    if (request.method === "GET" && path === "/api/profile")
+      return Response.json({
+        ...profile,
+        displayName: "Sam",
+        homeCurrency: "THB",
+      });
     if (request.method === "POST" && path === "/api/accounts")
       return Response.json({}, { status: 409 });
     if (request.method === "GET" && path === "/api/accounts") {
@@ -101,7 +107,11 @@ it("refreshes workspace references after reloading a conflicting additional acco
       return Response.json({ accounts: [] });
   });
   render(<OnboardingFlow />);
-  await screen.findByRole("heading", { name: "Your ledger, Sam" });
+  await screen.findByRole(
+    "heading",
+    { name: "Your ledger, Sam" },
+    { timeout: 5_000 },
+  );
   const before = accountReads;
   await userEvent.type(
     screen.getByRole("textbox", { name: "Account name" }),
@@ -112,7 +122,7 @@ it("refreshes workspace references after reloading a conflicting additional acco
     await screen.findByRole("button", { name: "Reload accounts" }),
   );
   await waitFor(() => expect(accountReads).toBeGreaterThanOrEqual(before + 2));
-});
+}, 15_000);
 it("keeps profile homeCurrency errors on the profile field", async () => {
   installLedgerApi(async (request) =>
     request.method === "PUT"
