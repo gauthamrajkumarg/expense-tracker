@@ -63,6 +63,10 @@ export function TransactionForm({
       ? { accounts: suppliedAccounts, categories: suppliedCategories }
       : null,
   );
+  const [reloadedReferences, setReloadedReferences] = useState<{
+    accounts: Account[];
+    categories: Category[];
+  } | null>(null);
   const [error, setError] = useState<LedgerError | null>(null);
   const [referenceError, setReferenceError] = useState<LedgerError | null>(
     null,
@@ -112,12 +116,18 @@ export function TransactionForm({
           : {}),
       });
   }, [error]);
-  const accounts = (suppliedAccounts ?? references?.accounts ?? []).filter(
+  const accounts = (
+    reloadedReferences?.accounts ??
+    suppliedAccounts ??
+    references?.accounts ??
+    []
+  ).filter(
     (account) =>
       account.status === "active" ||
       (mode === "edit" && account.id === value.accountId),
   );
   const categories = (
+    reloadedReferences?.categories ??
     suppliedCategories ??
     references?.categories ??
     []
@@ -177,8 +187,13 @@ export function TransactionForm({
     if (saving.current || !initialDraft?.id) return;
     setBusy(true);
     try {
-      const latest = await transactionApi.get(initialDraft.id);
+      const [latest, accounts, categories] = await Promise.all([
+        transactionApi.get(initialDraft.id),
+        ledgerApi.accounts(true),
+        ledgerApi.categories(true),
+      ]);
       if (mounted.current) {
+        setReloadedReferences({ accounts, categories });
         const fields = [
           "accountId",
           "categoryId",

@@ -147,6 +147,7 @@ it("keeps profile homeCurrency errors on the profile field", async () => {
 });
 it("reconciles a conflicting first-account creation against latest owned accounts", async () => {
   let accountExists = false;
+  const accountReloadQueries: Array<string | null> = [];
   installLedgerApi(async (request) => {
     const path = new URL(request.url).pathname;
     if (request.method === "PUT")
@@ -160,8 +161,12 @@ it("reconciles a conflicting first-account creation against latest owned account
       accountExists = true;
       return Response.json({}, { status: 409 });
     }
-    if (accountExists && path === "/api/accounts")
+    if (accountExists && path === "/api/accounts") {
+      accountReloadQueries.push(
+        new URL(request.url).searchParams.get("includeArchived"),
+      );
       return Response.json([account]);
+    }
     if (accountExists && path === "/api/profile")
       return Response.json({
         ...profile,
@@ -173,12 +178,15 @@ it("reconciles a conflicting first-account creation against latest owned account
   render(<OnboardingFlow />);
   const user = await fillSetup();
   await user.click(screen.getByRole("button", { name: "Start my ledger" }));
+  accountReloadQueries.length = 0;
   await user.click(
     await screen.findByRole("button", { name: "Reload accounts" }),
   );
   expect(
     await screen.findByRole("heading", { name: "Your ledger, Sam" }),
   ).toHaveFocus();
+  expect(accountReloadQueries.length).toBeGreaterThan(0);
+  expect(accountReloadQueries).toEqual(accountReloadQueries.map(() => "true"));
 });
 it("reloads a profile conflict while preserving the draft and uses the latest version on explicit retry", async () => {
   let conflict = true;

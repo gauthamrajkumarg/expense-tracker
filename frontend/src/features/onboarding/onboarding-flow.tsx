@@ -142,7 +142,7 @@ export function OnboardingFlow({
     try {
       const [profile, accounts] = await Promise.all([
         ledgerApi.profile(),
-        ledgerApi.accounts(),
+        ledgerApi.accounts(true),
       ]);
       if (mounted.current) {
         completed.current = true;

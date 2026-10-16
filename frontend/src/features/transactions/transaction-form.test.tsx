@@ -4,7 +4,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   account,
   category,
+  salary,
   transaction,
+  usd,
   installTransactions,
 } from "./test-fixtures";
 import { TransactionForm } from "./transaction-form";
@@ -29,11 +31,17 @@ it("merges only dirty fields onto concurrent server changes and shows the latest
     }
     if (new URL(request.url).pathname.endsWith(transaction.id))
       return Response.json(latest);
+    if (new URL(request.url).pathname === "/api/accounts")
+      return Response.json([account, usd]);
+    if (new URL(request.url).pathname === "/api/categories")
+      return Response.json([category, salary]);
   });
   render(
     <TransactionForm
       mode="edit"
       initialDraft={transaction}
+      accounts={[account]}
+      categories={[category]}
       onSaved={() => undefined}
     />,
   );
@@ -48,6 +56,10 @@ it("merges only dirty fields onto concurrent server changes and shows the latest
     await screen.findByRole("region", { name: "Latest server values" }),
   ).toHaveTextContent("88.25");
   expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("88.25");
+  expect(screen.getByRole("combobox", { name: "Account" })).toHaveValue(usd.id);
+  expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue(
+    salary.id,
+  );
   expect(note).toHaveValue("My draft note");
   fail = false;
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
