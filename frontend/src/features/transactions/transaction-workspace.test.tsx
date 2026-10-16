@@ -260,6 +260,40 @@ it("requires delete confirmation, uses current version and restores focus after 
   await waitFor(() => expect(deleted).toBe(true));
   expect(await screen.findByText("Transaction deleted.")).toBeInTheDocument();
 });
+it("reconciles history and summaries after an ambiguous delete", async () => {
+  let deleteAttempted = false;
+  let summaryReads = 0;
+  installTransactions(async (request) => {
+    const url = new URL(request.url);
+    if (request.method === "DELETE") {
+      deleteAttempted = true;
+      return new Response(null, { status: 500 });
+    }
+    if (request.method === "GET" && url.pathname === "/api/transactions")
+      return Response.json({
+        items: deleteAttempted ? [] : [transaction],
+        nextCursor: null,
+      });
+    if (url.pathname === "/api/transactions/summary") {
+      summaryReads++;
+      return Response.json({ accounts: [] });
+    }
+  });
+  render(<TransactionWorkspace />);
+  const table = await screen.findByRole("table");
+  await userEvent.click(within(table).getByRole("button", { name: /Delete/ }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "Delete transaction" }),
+  );
+  expect(
+    await screen.findByText(/Recent transactions reloaded/),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("dialog", { name: /Delete/ }),
+  ).not.toBeInTheDocument();
+  expect(await screen.findByText(/No transactions/)).toBeInTheDocument();
+  await waitFor(() => expect(summaryReads).toBeGreaterThanOrEqual(2));
+});
 it("keeps server filters and pagination in URL and restores them on browser navigation", async () => {
   const queries: string[] = [];
   installTransactions(async (request) => {

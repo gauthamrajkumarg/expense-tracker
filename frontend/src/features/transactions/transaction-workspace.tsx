@@ -144,7 +144,61 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
         refresh("Transaction deleted.");
       }
     } catch (error) {
-      if (mounted.current) setDeleteError(error as LedgerError);
+      const ledgerError = error as LedgerError;
+      if (
+        ledgerError.status === 0 ||
+        ledgerError.status === 404 ||
+        ledgerError.status >= 500
+      ) {
+        try {
+          const page = await transactionApi.list({ limit: 50 });
+          if (!mounted.current) return;
+          navigate(
+            {
+              accountId: "",
+              categoryId: "",
+              transactionType: "",
+              currency: "",
+              from: "",
+              to: "",
+              cursor: "",
+              limit: "",
+              query: "",
+            },
+            false,
+          );
+          const nextAttempt = attempt + 1;
+          setAttempt(nextAttempt);
+          setResult({ key: `:${nextAttempt}`, page });
+          const latest = page.items.find((item) => item.id === deleting.id);
+          if (latest) {
+            setDeleting(latest);
+            setDeleteError(
+              new LedgerError(
+                ledgerError.status,
+                {},
+                "We could not confirm whether this transaction was deleted. Recent transactions were reloaded; review the item before trying again.",
+              ),
+            );
+          } else {
+            trigger.current = add.current;
+            setDeleting(null);
+            setDeleteError(null);
+            setNotice(
+              "Recent transactions reloaded. The transaction is no longer present.",
+            );
+          }
+        } catch {
+          if (mounted.current)
+            setDeleteError(
+              new LedgerError(
+                ledgerError.status,
+                {},
+                "We could not confirm whether this transaction was deleted, and recent transactions could not be reloaded. Reload the page before trying again.",
+              ),
+            );
+        }
+      } else if (mounted.current) setDeleteError(ledgerError);
     } finally {
       deletingBusy.current = false;
       if (mounted.current) setPending(false);
