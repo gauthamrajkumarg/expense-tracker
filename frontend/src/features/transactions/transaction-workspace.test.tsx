@@ -453,7 +453,13 @@ it("refreshes selectable accounts/categories when the editor opens after referen
 });
 it("returns focus to an available workspace control after successful edit refresh removes the row", async () => {
   let saved = false;
+  let accountReads = 0;
   installTransactions(async (request) => {
+    if (
+      request.method === "GET" &&
+      new URL(request.url).pathname === "/api/accounts"
+    )
+      accountReads++;
     if (request.method === "PATCH") {
       saved = true;
       return Response.json(transaction);
@@ -464,8 +470,13 @@ it("returns focus to an available workspace control after successful edit refres
   render(<TransactionWorkspace />);
   const table = await screen.findByRole("table");
   await userEvent.click(within(table).getByRole("button", { name: /Edit/ }));
+  await waitFor(() => expect(accountReads).toBeGreaterThanOrEqual(2));
+  const accountReadsBeforeSave = accountReads;
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("Transaction saved.");
+  await waitFor(() =>
+    expect(accountReads).toBeGreaterThan(accountReadsBeforeSave),
+  );
   await waitFor(() =>
     expect(
       screen.getByRole("button", { name: "Add transaction" }),

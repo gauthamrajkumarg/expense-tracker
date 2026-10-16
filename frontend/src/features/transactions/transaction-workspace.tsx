@@ -368,6 +368,7 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
               trigger.current = add.current;
               setPending(false);
               setEditor(null);
+              setReferenceAttempt((count) => count + 1);
               if (query.cursor) navigate({ cursor: "" }, false);
               refresh("Transaction saved.");
             }}
