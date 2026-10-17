@@ -35,7 +35,7 @@ public sealed class ExchangeRateContractTests
         var friday = new DateOnly(2026, 10, 16);
         var retrieved = new DateTimeOffset(2026, 10, 17, 12, 0, 0, TimeSpan.Zero);
         var result = new HistoricalRateResult(HistoricalRateStatus.Available, "35.25", "fixture", "v1",
-            friday, null, retrieved, null);
+            friday, null, retrieved, null, "USD", "THB");
 
         Assert.Throws<DomainValidationException>(() => new HistoricalRateCacheEntry(saturday, result));
     }
@@ -52,13 +52,22 @@ public sealed class ExchangeRateContractTests
     }
 
     [Fact]
+    public void Result_rejects_missing_currency_pair()
+    {
+        var date = new DateOnly(2026, 10, 16);
+        Assert.Throws<DomainValidationException>(() => new HistoricalRateResult(
+            HistoricalRateStatus.Available, "35.25", "fixture", "v1", date, null,
+            DateTimeOffset.UtcNow, null, null!, "THB"));
+    }
+
+    [Fact]
     public void Cache_entry_uses_explicit_rate_date_not_timestamp_calendar_date()
     {
         var saturday = new DateOnly(2026, 10, 17);
         var key = new HistoricalRateCacheKey("fixture", "v1", "USD", "THB", saturday);
         var fridayUtc = new DateTimeOffset(2026, 10, 16, 18, 0, 0, TimeSpan.Zero);
         var result = new HistoricalRateResult(HistoricalRateStatus.Available, "35.25", "fixture", "v1",
-            saturday, fridayUtc, fridayUtc.AddHours(1), null);
+            saturday, fridayUtc, fridayUtc.AddHours(1), null, "USD", "THB");
 
         Assert.Equal(saturday, new HistoricalRateCacheEntry(key, result).Result.EffectiveDate);
     }
@@ -69,7 +78,7 @@ public sealed class ExchangeRateContractTests
         var requestedDate = new DateOnly(2026, 10, 17);
         var retrieved = new DateTimeOffset(2026, 10, 17, 12, 0, 0, TimeSpan.Zero);
         var result = new HistoricalRateResult(HistoricalRateStatus.Unavailable, null, "fixture", "v1", requestedDate, null,
-            retrieved, "No rate for requested date.");
+            retrieved, "No rate for requested date.", "USD", "THB");
 
         Assert.Null(result.Rate);
         Assert.Null(result.EffectiveAt);
@@ -83,15 +92,15 @@ public sealed class ExchangeRateContractTests
         var effectiveDate = new DateOnly(2026, 10, 17);
         var retrieved = new DateTimeOffset(2026, 10, 17, 1, 0, 0, TimeSpan.Zero);
         var result = new HistoricalRateResult(HistoricalRateStatus.Available, "35.25", "fixture", "v1",
-            effectiveDate, null, retrieved, null);
+            effectiveDate, null, retrieved, null, "USD", "THB");
 
         Assert.Equal("35.25", result.Rate);
         Assert.Equal(effectiveDate, result.EffectiveDate);
         Assert.Null(result.EffectiveAt);
         Assert.Throws<DomainValidationException>(() => new HistoricalRateResult(
-            HistoricalRateStatus.Available, "0", "fixture", "v1", effectiveDate, null, retrieved, null));
+            HistoricalRateStatus.Available, "0", "fixture", "v1", effectiveDate, null, retrieved, null, "USD", "THB"));
         Assert.Throws<DomainValidationException>(() => new HistoricalRateResult(
-            HistoricalRateStatus.Available, "1,000", "fixture", "v1", effectiveDate, null, retrieved, null));
+            HistoricalRateStatus.Available, "1,000", "fixture", "v1", effectiveDate, null, retrieved, null, "USD", "THB"));
     }
 
     [Fact]
@@ -101,6 +110,6 @@ public sealed class ExchangeRateContractTests
 
         Assert.Throws<DomainValidationException>(() => new HistoricalRateResult(
             HistoricalRateStatus.Unavailable, null, "fixture", "v1", new DateOnly(2026, 10, 17), null,
-            retrieved, new string('x', 201)));
+            retrieved, new string('x', 201), "USD", "THB"));
     }
 }

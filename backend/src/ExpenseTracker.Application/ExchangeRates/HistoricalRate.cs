@@ -32,7 +32,7 @@ public sealed record HistoricalRateResult
 {
     public HistoricalRateResult(HistoricalRateStatus status, string? rate, string provider,
         string dataSetVersion, DateOnly effectiveDate, DateTimeOffset? effectiveAt, DateTimeOffset retrievedAt,
-        string? reason, string? sourceCurrency = null, string? targetCurrency = null, string? derivation = null)
+        string? reason, string sourceCurrency, string targetCurrency, string? derivation = null)
     {
         if (!Enum.IsDefined(status))
             throw new DomainValidationException("status", "Choose a valid rate status.");
@@ -42,10 +42,8 @@ public sealed record HistoricalRateResult
         DataSetVersion = ValidateLabel(dataSetVersion, "dataSetVersion");
         if (reason is { Length: > 200 })
             throw new DomainValidationException("reason", "Rate reason is too long.");
-        if ((sourceCurrency is null) != (targetCurrency is null))
-            throw new DomainValidationException("rate", "Rate currency pair must be complete.");
-        SourceCurrency = sourceCurrency is null ? null : CurrencyCode.Create(sourceCurrency).Value;
-        TargetCurrency = targetCurrency is null ? null : CurrencyCode.Create(targetCurrency!).Value;
+        SourceCurrency = CurrencyCode.Create(sourceCurrency).Value;
+        TargetCurrency = CurrencyCode.Create(targetCurrency).Value;
         if (derivation is not null and not ("direct" or "inverse" or "same_currency"))
             throw new DomainValidationException("rate", "Rate derivation is invalid.");
         if (status == HistoricalRateStatus.Unavailable)
@@ -74,8 +72,8 @@ public sealed record HistoricalRateResult
     public DateTimeOffset? EffectiveAt { get; }
     public DateTimeOffset RetrievedAt { get; }
     public string? Reason { get; }
-    public string? SourceCurrency { get; }
-    public string? TargetCurrency { get; }
+    public string SourceCurrency { get; }
+    public string TargetCurrency { get; }
     public string? Derivation { get; }
 
     internal static string ValidateLabel(string value, string field)
@@ -114,8 +112,7 @@ public sealed record HistoricalRateCacheEntry
         ArgumentNullException.ThrowIfNull(result);
         if (key.Provider != result.Provider || key.DataSetVersion != result.DataSetVersion ||
             key.EffectiveDate != result.EffectiveDate ||
-            result.SourceCurrency is not null && key.SourceCurrency != result.SourceCurrency ||
-            result.TargetCurrency is not null && key.TargetCurrency != result.TargetCurrency)
+            key.SourceCurrency != result.SourceCurrency || key.TargetCurrency != result.TargetCurrency)
             throw new DomainValidationException("rate", "Cached rate provenance does not match its key.");
         Key = key;
         Result = result;
