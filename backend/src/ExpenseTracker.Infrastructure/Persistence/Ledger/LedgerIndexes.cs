@@ -23,6 +23,7 @@ public sealed class LedgerIndexes(IMongoDatabase database)
             await categories.Indexes.CreateManyAsync(CategoryIndexes(), cancellationToken);
             await database.GetCollection<TransactionDocument>("transactions").Indexes.CreateManyAsync(TransactionIndexes(), cancellationToken);
             await database.GetCollection<TransactionCreateReceiptDocument>("transactionCreateReceipts").Indexes.CreateOneAsync(ReceiptIndex(), cancellationToken: cancellationToken);
+            await database.GetCollection<ExchangeRateCacheDocument>("exchangeRateCache").Indexes.CreateOneAsync(ExchangeRateIndex(), cancellationToken: cancellationToken);
             foreach (var category in SystemCategories.All)
             {
                 var document = CategoryDocument.FromDomain(category);
@@ -88,6 +89,11 @@ public sealed class LedgerIndexes(IMongoDatabase database)
     internal static CreateIndexModel<TransactionCreateReceiptDocument> ReceiptIndex() => new(
         Builders<TransactionCreateReceiptDocument>.IndexKeys.Ascending("owner.issuer").Ascending("owner.subject").Ascending(r => r.OperationId),
         new CreateIndexOptions { Name = "transaction_create_owner_operation", Unique = true, Collation = Collation.Simple });
+
+    internal static CreateIndexModel<ExchangeRateCacheDocument> ExchangeRateIndex() => new(
+        Builders<ExchangeRateCacheDocument>.IndexKeys.Ascending(x => x.Provider).Ascending(x => x.DataSetVersion)
+            .Ascending(x => x.SourceCurrency).Ascending(x => x.TargetCurrency).Ascending(x => x.EffectiveDate),
+        new CreateIndexOptions { Name = "exchange_rate_provider_version_pair_date", Unique = true, Collation = Collation.Simple });
 
     internal static CreateIndexModel<TransactionDocument>[] TransactionIndexes()
     {

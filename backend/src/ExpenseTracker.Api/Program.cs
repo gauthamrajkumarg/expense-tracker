@@ -1,5 +1,6 @@
 using ExpenseTracker.Api.Authentication;
 using ExpenseTracker.Api.Contracts;
+using ExpenseTracker.Api.Configuration;
 using ExpenseTracker.Api.Endpoints;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Infrastructure;
@@ -14,6 +15,11 @@ builder.Configuration
 
 builder.AddServiceDefaults();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
+if (DeterministicRateSettings.IsAllowed(builder.Environment.EnvironmentName))
+{
+    builder.Services.AddDeterministicHistoricalRates(File.ReadAllText(
+        Path.Combine(builder.Environment.ContentRootPath, DeterministicRateSettings.FixtureRelativePath)));
+}
 builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddAccountSessionRateLimiting();
 builder.Services.AddTransactionInterpretation();

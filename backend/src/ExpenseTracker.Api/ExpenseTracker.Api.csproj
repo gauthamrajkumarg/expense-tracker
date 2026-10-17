@@ -18,6 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Update="appsettings.Local*.json" CopyToPublishDirectory="Never" />
+    <Content Include="Fixtures/exchange-rates.v1.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
 

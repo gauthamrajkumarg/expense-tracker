@@ -41,6 +41,17 @@ public sealed class ExchangeRateContractTests
     }
 
     [Fact]
+    public void Cache_entry_rejects_rate_from_another_currency_pair()
+    {
+        var date = new DateOnly(2026, 10, 16);
+        var key = new HistoricalRateCacheKey("fixture", "v1", "USD", "THB", date);
+        var result = new HistoricalRateResult(HistoricalRateStatus.Available, "35.25", "fixture", "v1",
+            date, null, DateTimeOffset.UtcNow, null, "EUR", "THB", "direct");
+
+        Assert.Throws<DomainValidationException>(() => new HistoricalRateCacheEntry(key, result));
+    }
+
+    [Fact]
     public void Cache_entry_uses_explicit_rate_date_not_timestamp_calendar_date()
     {
         var saturday = new DateOnly(2026, 10, 17);

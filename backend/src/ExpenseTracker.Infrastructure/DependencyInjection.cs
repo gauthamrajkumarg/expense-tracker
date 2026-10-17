@@ -5,6 +5,8 @@ using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Application.Profiles;
 using ExpenseTracker.Application.Ledger;
 using ExpenseTracker.Application.Transactions;
+using ExpenseTracker.Application.ExchangeRates;
+using ExpenseTracker.Infrastructure.ExchangeRates;
 using ExpenseTracker.Infrastructure.Identity;
 using ExpenseTracker.Infrastructure.Persistence;
 using ExpenseTracker.Infrastructure.Persistence.Ledger;
@@ -54,6 +56,8 @@ public static class DependencyInjection
         services.AddSingleton<IUserProfileRepository, MongoUserProfileRepository>();
         services.AddScoped<UserProfileService>();
         services.AddSingleton<LedgerIndexes>();
+        services.AddSingleton<IExchangeRateCache, MongoExchangeRateCache>();
+        services.AddSingleton<IHistoricalExchangeRateProvider, NotConfiguredHistoricalRateProvider>();
         services.AddScoped<MongoLedgerSession>();
         services.AddScoped<ILedgerWriteCoordinator, MongoLedgerWriteCoordinator>();
         services.AddScoped<IFinancialAccountRepository, MongoFinancialAccountRepository>();
@@ -100,6 +104,16 @@ public static class DependencyInjection
             }, provider.GetRequiredService<IOptions<KeycloakAdminOptions>>()));
         services.AddScoped<GlobalLogoutCoordinator>();
 
+        return services;
+    }
+
+    public static IServiceCollection AddDeterministicHistoricalRates(this IServiceCollection services, string fixtureJson)
+    {
+        // Parse at composition time so malformed/version-mismatched fixtures fail startup.
+        _ = new DeterministicRateFixture(fixtureJson);
+        services.Replace(ServiceDescriptor.Singleton<IHistoricalExchangeRateProvider>(provider =>
+            new DeterministicHistoricalRateProvider(new DeterministicRateOptions { FixtureJson = fixtureJson },
+                provider.GetRequiredService<TimeProvider>())));
         return services;
     }
 
