@@ -24,7 +24,20 @@ internal sealed class InMemoryLedgerWriteCoordinator : ILedgerWriteCoordinator
 internal sealed class InMemoryTransactionRepository(IFinancialAccountRepository accounts, ICategoryRepository categories) : ITransactionRepository
 {
     private readonly Dictionary<Guid, FinancialTransaction> transactions = [];
+    private readonly Dictionary<(string Issuer, string Subject, Guid OperationId), TransactionCreateReceipt> receipts = [];
     private readonly object gate = new();
+    public Task<TransactionCreateReceipt?> FindCreateReceiptAsync(UserIdentity owner, Guid operationId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate) return Task.FromResult(receipts.GetValueOrDefault((owner.Issuer, owner.Subject, operationId)));
+    }
+    public Task SaveCreateReceiptAsync(UserIdentity owner, Guid operationId, TransactionCreateReceipt receipt, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (receipt.Transaction.OwnerKey != Key(owner)) throw new InvalidOperationException("Owner mismatch.");
+        lock (gate) receipts.Add((owner.Issuer, owner.Subject, operationId), receipt);
+        return Task.CompletedTask;
+    }
     public Task<IReadOnlyList<AccountTransactionTotals>> TotalsAsync(UserIdentity owner, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

@@ -3,6 +3,10 @@ export type Transaction = components["schemas"]["TransactionResponse"];
 export type TransactionPage = components["schemas"]["TransactionPageResponse"];
 export type InterpretationDraft = components["schemas"]["TransactionDraft"];
 export type NewTransaction = components["schemas"]["CreateTransactionRequest"];
+export type CreateRecovery = {
+  retain: (draft: NewTransaction) => void;
+  clear: () => void;
+};
 export type TransactionUpdate =
   components["schemas"]["UpdateTransactionRequest"];
 export type TransactionQuery = NonNullable<

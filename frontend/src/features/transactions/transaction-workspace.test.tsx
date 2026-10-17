@@ -8,7 +8,10 @@ import {
   installTransactions,
 } from "./test-fixtures";
 import { TransactionWorkspace } from "./transaction-workspace";
-beforeEach(() => window.history.replaceState(null, "", "/"));
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
+  sessionStorage.clear();
+});
 afterEach(() => vi.unstubAllGlobals());
 it("displays authoritative summaries independently of pages and refreshes after deletion", async () => {
   let removed = false;
@@ -178,142 +181,27 @@ it("opens editor, traps focus, closes with Escape and returns focus to its trigg
   await waitFor(() => expect(trigger).toHaveFocus());
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
-it("reviews every scoped page for a backdated create before explicitly allowing another create", async () => {
-  let createAttempted = false;
-  let failNextPage = true;
-  let summaryReads = 0;
-  const transactionQueries: string[] = [];
+it("retries the exact keyed create after repeated lost responses and unlocks only on the authoritative result", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  let confirmed = false;
   installTransactions(async (request) => {
-    const url = new URL(request.url);
-    if (request.method === "POST" && url.pathname === "/api/transactions") {
-      createAttempted = true;
-      throw new Error("response lost");
+    if (
+      request.method === "POST" &&
+      new URL(request.url).pathname === "/api/transactions"
+    ) {
+      bodies.push(await request.json());
+      if (!confirmed) throw new Error("response lost");
+      return Response.json(transaction, { status: 201 });
     }
-    if (request.method === "GET" && url.pathname === "/api/transactions") {
-      transactionQueries.push(url.search);
-      if (createAttempted && url.searchParams.has("from")) {
-        if (url.searchParams.has("cursor") && failNextPage) {
-          failNextPage = false;
-          throw new Error("next page unavailable");
-        }
-        return Response.json({
-          items: url.searchParams.has("cursor")
-            ? [{ ...transaction, note: "Possibly saved transaction" }]
-            : [{ ...transaction, id: "other", note: "Earlier review page" }],
-          nextCursor: url.searchParams.has("cursor") ? null : "older-page",
-        });
-      }
-    }
-    if (url.pathname === "/api/transactions/summary") {
-      summaryReads++;
-      return Response.json({ accounts: [] });
-    }
+    if (new URL(request.url).pathname === "/api/transactions")
+      return Response.json({ items: [], nextCursor: null });
   });
-  window.history.replaceState(null, "", "/?query=old-filter");
   render(<TransactionWorkspace />);
-  await screen.findByRole("table");
-  await userEvent.click(
-    screen.getByRole("button", { name: "Add transaction" }),
-  );
-  const dialog = screen.getByRole("dialog", { name: "Add transaction" });
-  await userEvent.selectOptions(
-    within(dialog).getByRole("combobox", { name: "Account" }),
-    account.id,
-  );
-  await userEvent.selectOptions(
-    within(dialog).getByRole("combobox", { name: "Category" }),
-    category.id,
-  );
-  await userEvent.type(
-    within(dialog).getByRole("textbox", { name: "Amount" }),
-    "12",
-  );
-  await userEvent.clear(within(dialog).getByLabelText("Date"));
-  await userEvent.type(within(dialog).getByLabelText("Date"), "2020-01-05");
-  await userEvent.click(
-    within(dialog).getByRole("button", { name: "Save transaction" }),
-  );
-  const review = await screen.findByRole("region", {
-    name: "Review uncertain save",
-  });
-  await within(review).findByText("Earlier review page");
   await waitFor(() =>
     expect(
-      within(review).getByRole("heading", { name: "Review uncertain save" }),
-    ).toHaveFocus(),
+      screen.getByRole("button", { name: "Add transaction" }),
+    ).toBeEnabled(),
   );
-  const scoped = new URLSearchParams(
-    transactionQueries.find((query) => query.includes("from=")),
-  );
-  expect(Object.fromEntries(scoped)).toEqual({
-    accountId: account.id,
-    from: "2020-01-05",
-    to: "2020-01-05",
-    limit: "50",
-  });
-  expect(window.location.search).toBe("?query=old-filter");
-  expect(
-    screen.getByRole("button", { name: "Add transaction" }),
-  ).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Review entry" })).toBeDisabled();
-  const acknowledge = within(review).getByRole("button", {
-    name: "I reviewed all pages; allow a new transaction",
-  });
-  expect(acknowledge).toBeDisabled();
-  await userEvent.click(
-    within(review).getByRole("button", { name: "Next review page" }),
-  );
-  await within(review).findByRole("button", { name: "Retry save review" });
-  expect(acknowledge).toBeDisabled();
-  expect(
-    screen.getByRole("button", { name: "Add transaction" }),
-  ).toBeDisabled();
-  await userEvent.click(
-    within(review).getByRole("button", { name: "Retry save review" }),
-  );
-  await within(review).findByText("Possibly saved transaction");
-  const nextQuery = new URLSearchParams(
-    transactionQueries.find((query) => query.includes("cursor=older-page")),
-  );
-  expect(Object.fromEntries(nextQuery)).toEqual({
-    accountId: account.id,
-    from: "2020-01-05",
-    to: "2020-01-05",
-    limit: "50",
-    cursor: "older-page",
-  });
-  expect(
-    screen.getByRole("button", { name: "Add transaction" }),
-  ).toBeDisabled();
-  await userEvent.click(acknowledge);
-  expect(
-    screen.queryByRole("region", { name: "Review uncertain save" }),
-  ).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Add transaction" })).toBeEnabled();
-  await waitFor(() => expect(summaryReads).toBeGreaterThanOrEqual(2));
-});
-it("keeps both create entry points blocked after a failed lookup until successful review and acknowledgment", async () => {
-  let attempted = false;
-  let failReview = true;
-  let creates = 0;
-  installTransactions(async (request) => {
-    const url = new URL(request.url);
-    if (request.method === "POST") {
-      attempted = true;
-      creates++;
-      throw new Error("response lost");
-    }
-    if (
-      attempted &&
-      url.pathname === "/api/transactions" &&
-      url.searchParams.has("from")
-    ) {
-      if (failReview) throw new Error("lookup offline");
-      return Response.json({ items: [], nextCursor: null });
-    }
-  });
-  render(<TransactionWorkspace />);
-  await screen.findByRole("table");
   await userEvent.click(
     screen.getByRole("button", { name: "Add transaction" }),
   );
@@ -333,31 +221,161 @@ it("keeps both create entry points blocked after a failed lookup until successfu
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Save transaction" }),
   );
-  const retry = await screen.findByRole("button", {
-    name: "Retry save review",
+  const recovery = await screen.findByRole("region", {
+    name: "Recover uncertain save",
   });
+  await waitFor(() =>
+    expect(within(recovery).getByRole("heading")).toHaveFocus(),
+  );
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].operationId).toEqual(expect.any(String));
   expect(
     screen.getByRole("button", { name: "Add transaction" }),
   ).toBeDisabled();
   expect(screen.getByRole("textbox", { name: "Quick Entry" })).toBeDisabled();
   expect(
-    screen.getByRole("button", {
-      name: "I reviewed all pages; allow a new transaction",
-    }),
-  ).toBeDisabled();
-  failReview = false;
-  await userEvent.click(retry);
-  await screen.findByText("No transactions found for this account and date.");
+    screen.queryByRole("button", { name: /allow a new transaction/ }),
+  ).not.toBeInTheDocument();
+  await userEvent.click(
+    within(recovery).getByRole("button", { name: "Retry same save" }),
+  );
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  expect(bodies[1]).toEqual(bodies[0]);
   expect(
     screen.getByRole("button", { name: "Add transaction" }),
   ).toBeDisabled();
+  confirmed = true;
   await userEvent.click(
-    screen.getByRole("button", {
-      name: "I reviewed all pages; allow a new transaction",
-    }),
+    within(recovery).getByRole("button", { name: "Retry same save" }),
   );
+  await screen.findByText("Transaction saved.");
+  expect(bodies).toHaveLength(3);
+  expect(bodies[2]).toEqual(bodies[0]);
+  expect(
+    screen.queryByRole("region", { name: "Recover uncertain save" }),
+  ).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Add transaction" })).toBeEnabled();
-  expect(creates).toBe(1);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Add transaction" }),
+  );
+  const newDialog = screen.getByRole("dialog");
+  await userEvent.selectOptions(
+    within(newDialog).getByRole("combobox", { name: "Account" }),
+    account.id,
+  );
+  await userEvent.selectOptions(
+    within(newDialog).getByRole("combobox", { name: "Category" }),
+    category.id,
+  );
+  await userEvent.type(
+    within(newDialog).getByRole("textbox", { name: "Amount" }),
+    "12",
+  );
+  await userEvent.click(
+    within(newDialog).getByRole("button", { name: "Save transaction" }),
+  );
+  await waitFor(() => expect(bodies).toHaveLength(4));
+  expect(bodies[3].operationId).not.toBe(bodies[0].operationId);
+});
+it("retains an unresolved request across remounts and isolates it by authenticated profile", async () => {
+  const submitted: Record<string, unknown>[] = [];
+  let confirm = false;
+  installTransactions(async (request) => {
+    if (request.method === "POST") {
+      submitted.push(await request.json());
+      if (!confirm) throw new Error("response lost");
+      return Response.json(transaction, { status: 201 });
+    }
+  });
+  const first = render(<TransactionWorkspace ownerId="owner-a" />);
+  await screen.findByRole("table");
+  await userEvent.click(
+    screen.getByRole("button", { name: "Add transaction" }),
+  );
+  const form = screen.getByRole("dialog");
+  await userEvent.selectOptions(
+    within(form).getByRole("combobox", { name: "Account" }),
+    account.id,
+  );
+  await userEvent.selectOptions(
+    within(form).getByRole("combobox", { name: "Category" }),
+    category.id,
+  );
+  await userEvent.type(
+    within(form).getByRole("textbox", { name: "Amount" }),
+    "12",
+  );
+  await userEvent.click(
+    within(form).getByRole("button", { name: "Save transaction" }),
+  );
+  await screen.findByRole("region", { name: "Recover uncertain save" });
+  first.unmount();
+  const other = render(<TransactionWorkspace ownerId="owner-b" />);
+  await screen.findByRole("table");
+  expect(
+    screen.queryByRole("region", { name: "Recover uncertain save" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add transaction" })).toBeEnabled();
+  other.unmount();
+  const resumed = render(<TransactionWorkspace ownerId="owner-a" />);
+  const recovery = await screen.findByRole("region", {
+    name: "Recover uncertain save",
+  });
+  expect(
+    screen.getByRole("button", { name: "Add transaction" }),
+  ).toBeDisabled();
+  expect(screen.getByRole("textbox", { name: "Quick Entry" })).toBeDisabled();
+  confirm = true;
+  await userEvent.click(
+    within(recovery).getByRole("button", { name: "Retry same save" }),
+  );
+  await screen.findByText("Transaction saved.");
+  expect(submitted[1]).toEqual(submitted[0]);
+  resumed.unmount();
+  render(<TransactionWorkspace ownerId="owner-a" />);
+  await screen.findByRole("table");
+  expect(
+    screen.queryByRole("region", { name: "Recover uncertain save" }),
+  ).not.toBeInTheDocument();
+});
+it("does not send a create when its recovery request cannot be retained", async () => {
+  let creates = 0;
+  installTransactions(async (request) => {
+    if (request.method === "POST") creates++;
+    return undefined;
+  });
+  render(<TransactionWorkspace ownerId="owner-a" />);
+  await screen.findByRole("table");
+  await userEvent.click(
+    screen.getByRole("button", { name: "Add transaction" }),
+  );
+  const form = screen.getByRole("dialog");
+  await userEvent.selectOptions(
+    within(form).getByRole("combobox", { name: "Account" }),
+    account.id,
+  );
+  await userEvent.selectOptions(
+    within(form).getByRole("combobox", { name: "Category" }),
+    category.id,
+  );
+  await userEvent.type(
+    within(form).getByRole("textbox", { name: "Amount" }),
+    "12",
+  );
+  const storage = vi
+    .spyOn(Storage.prototype, "setItem")
+    .mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+  try {
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Save transaction" }),
+    );
+    await screen.findByText(/No request was sent/);
+    expect(creates).toBe(0);
+  } finally {
+    storage.mockRestore();
+  }
 });
 it("requires delete confirmation, uses current version and restores focus after cancellation", async () => {
   let deleted = false;

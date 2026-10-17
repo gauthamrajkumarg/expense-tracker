@@ -228,6 +228,8 @@ export interface components {
     };
     CreateTransactionRequest: {
       /** Format: uuid */
+      operationId: string;
+      /** Format: uuid */
       accountId: string;
       /** Format: uuid */
       categoryId: string;

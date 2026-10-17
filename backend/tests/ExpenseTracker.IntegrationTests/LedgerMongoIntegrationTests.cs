@@ -29,13 +29,115 @@ public sealed class LedgerMongoIntegrationTests
     private static readonly UserIdentity Other = new("issuer-other", "owner");
 
     [LiveLedgerFact]
+    public async Task Concurrent_keyed_creates_and_new_scopes_return_one_immutable_persisted_result()
+    {
+        await using var fixture = await Fixture.Create(); var scope = fixture.Scope(); var (account, category) = await scope.References();
+        var command = Command(account, category);
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => fixture.Scope().Transactions.CreateAsync(Owner, command, default)));
+        var original = results[0]; Assert.All(results, item => Assert.Equal(original, item));
+        Assert.Equal(1, await fixture.Database.GetCollection<BsonDocument>("transactions").CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+        Assert.Equal(1, await fixture.Database.GetCollection<BsonDocument>("transactionCreateReceipts").CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+        var changed = await scope.Transactions.UpdateAsync(Owner, original.Id, new(account, category, "expense", "99", new(2026, 10, 7), 1), default);
+        await scope.Transactions.DeleteAsync(Owner, changed.Id, 2, default);
+        await scope.Accounts.ArchiveAsync(Owner, account, 1, default);
+        var restarted = fixture.Scope();
+        Assert.Equal(original, await restarted.Transactions.CreateAsync(Owner, command, default));
+        await Assert.ThrowsAsync<LedgerConflictException>(() => restarted.Transactions.CreateAsync(Owner, command with { Note = "Changed request" }, default));
+        var indexes = await (await fixture.Database.GetCollection<BsonDocument>("transactionCreateReceipts").Indexes.ListAsync()).ToListAsync();
+        var unique = indexes.Single(x => x["name"] == "transaction_create_owner_operation");
+        Assert.True(unique["unique"].AsBoolean);
+        Assert.Equal(new[] { "owner.issuer", "owner.subject", "operationId" }, unique["key"].AsBsonDocument.Names);
+    }
+
+    [LiveLedgerFact]
+    public async Task Same_operation_with_concurrent_different_payloads_rolls_back_the_losing_transaction()
+    {
+        await using var fixture = await Fixture.Create(); var scope = fixture.Scope(); var (account, category) = await scope.References();
+        var secondAccount = await scope.Accounts.CreateAsync(Owner, new("Other wallet", "cash", "THB", "0"), default);
+        var command = Command(account, category);
+        async Task<bool> Create(CreateTransactionCommand request)
+        {
+            try { await fixture.Scope().Transactions.CreateAsync(Owner, request, default); return true; }
+            catch (LedgerConflictException) { return false; }
+        }
+        var outcomes = await Task.WhenAll(Create(command), Create(command with { AccountId = secondAccount.Id }));
+        Assert.Single(outcomes, success => success);
+        Assert.Equal(1, await fixture.Database.GetCollection<BsonDocument>("transactions").CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+        Assert.Equal(1, await fixture.Database.GetCollection<BsonDocument>("transactionCreateReceipts").CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+    }
+
+    [LiveLedgerFact]
+    public async Task Lost_commit_result_is_reconciled_using_the_committed_receipt_outside_the_write_scope()
+    {
+        await using var fixture = await Fixture.Create(); var scope = fixture.Scope(); var (account, category) = await scope.References();
+        var command = Command(account, category);
+        var service = new TransactionService(scope.Repository, scope.AccountRepository, scope.CategoryRepository,
+            new LostCommitResultCoordinator(scope.Writes), TimeProvider.System);
+        var recovered = await service.CreateAsync(Owner, command, default);
+        Assert.Equal(recovered, await fixture.Scope().Transactions.CreateAsync(Owner, command, default));
+        Assert.Equal(1, await fixture.Database.GetCollection<BsonDocument>("transactions").CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+    }
+
+    [LiveLedgerFact]
+    public async Task Receipt_index_race_aborts_the_losing_write_before_reconciliation()
+    {
+        await using var fixture = await Fixture.Create(); var scope = fixture.Scope(); var (account, _) = await scope.References();
+        var secondAccount = await scope.Accounts.CreateAsync(Owner, new("Other wallet", "cash", "THB", "0"), default);
+        // Distinct accounts and an immutable shared category avoid any reference-marker conflict;
+        // the unique receipt index itself must abort this losing transaction.
+        var command = Command(account, SystemCategories.All.First(c => c.Type == "expense").Id);
+        var barrier = new BarrierRepository(scope.Repository);
+        var losing = scope.TransactionService(barrier).CreateAsync(Owner, command, default);
+        await barrier.Reached.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        var winner = await fixture.Scope().Transactions.CreateAsync(Owner, command with { AccountId = secondAccount.Id }, default);
+        barrier.Release.SetResult();
+        await Assert.ThrowsAsync<LedgerConflictException>(() => losing);
+        Assert.True(barrier.ReceiptInsertAborted);
+        Assert.Equal(winner.Id, Assert.Single((await scope.Queries.ListAsync(Owner, new(), null, 10, default)).Items).Id);
+        var unchanged = await fixture.Database.GetCollection<FinancialAccountDocument>("financialAccounts")
+            .Find(new BsonDocument("_id", account.ToString("D"))).SingleAsync();
+        Assert.Equal(0, unchanged.ReferenceRevision);
+    }
+
+    [LiveLedgerFact]
+    public async Task Receipt_keys_use_exact_issuer_and_subject_even_with_case_insensitive_database_defaults()
+    {
+        await using var fixture = await Fixture.Create(); var scope = fixture.Scope();
+        // Deliberately use an insensitive collection default; all owner filters/indexes must override it.
+        await fixture.Database.CreateCollectionAsync("transactionCreateReceipts", new CreateCollectionOptions { Collation = new Collation("en", strength: CollationStrength.Secondary) });
+        var operation = Guid.NewGuid(); var ids = new List<Guid>();
+        foreach (var owner in new[] { Owner, Other, new UserIdentity("Issuer", "owner"), new UserIdentity("issuer", "Owner") })
+        {
+            var account = await scope.Accounts.CreateAsync(owner, new("Wallet", "cash", "THB", "0"), default);
+            var category = SystemCategories.All.First(c => c.Type == "expense").Id;
+            var command = Command(account.Id, category) with { OperationId = operation };
+            var created = await scope.Transactions.CreateAsync(owner, command, default);
+            Assert.Equal(created, await fixture.Scope().Transactions.CreateAsync(owner, command, default));
+            ids.Add(created.Id);
+        }
+        Assert.Equal(4, ids.Distinct().Count());
+        Assert.Equal(4, await fixture.Database.GetCollection<BsonDocument>("transactionCreateReceipts").CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+    }
+
+    private sealed class LostCommitResultCoordinator(ILedgerWriteCoordinator inner) : ILedgerWriteCoordinator
+    {
+        public async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken)
+        {
+            await inner.ExecuteAsync(operation, cancellationToken);
+            var error = new MongoException("The committed result was lost.");
+            error.AddErrorLabel("UnknownTransactionCommitResult");
+            throw error;
+        }
+    }
+
+    [LiveLedgerFact]
     public async Task Merchant_search_history_index_and_all_account_summaries_use_real_owned_documents()
     {
         await using var fixture = await Fixture.Create(); var scope = fixture.Scope(); var (account, category) = await scope.References();
         var first = await scope.Transactions.CreateAsync(Owner, Command(account, category) with { Amount = "1.25", Merchant = "Café   North", Note = "Receipt [42]" }, default);
         await scope.Transactions.CreateAsync(Owner, Command(account, category) with { Amount = "2.75", Merchant = "Cafe South", Note = "Second" }, default);
         var systemIncome = SystemCategories.All.First(c => c.Type == "income").Id;
-        await scope.Transactions.CreateAsync(Owner, new(account, systemIncome, "income", "10", new(2026, 10, 6)), default);
+        await scope.Transactions.CreateAsync(Owner, new(Guid.NewGuid(), account, systemIncome, "income", "10", new(2026, 10, 6)), default);
         var systemCategory = await fixture.Database.GetCollection<CategoryDocument>("categories")
             .Find(new BsonDocument("_id", systemIncome.ToString("D"))).SingleAsync();
         Assert.Equal(0, systemCategory.ReferenceRevision);
@@ -65,9 +167,9 @@ public sealed class LedgerMongoIntegrationTests
         var (account, _) = await scope.References();
         var income = SystemCategories.All.First(category => category.Type == "income").Id;
         const string maximum = "79228162514264337593543950335";
-        await scope.Transactions.CreateAsync(Owner, new(account, income, "income", maximum, new(2026, 10, 13)), default);
-        await scope.Transactions.CreateAsync(Owner, new(account, income, "income", maximum, new(2026, 10, 13)), default);
-        await scope.Transactions.CreateAsync(Owner, new(account, income, "income", "0.0000000000000000000000000001", new(2026, 10, 13)), default);
+        await scope.Transactions.CreateAsync(Owner, new(Guid.NewGuid(), account, income, "income", maximum, new(2026, 10, 13)), default);
+        await scope.Transactions.CreateAsync(Owner, new(Guid.NewGuid(), account, income, "income", maximum, new(2026, 10, 13)), default);
+        await scope.Transactions.CreateAsync(Owner, new(Guid.NewGuid(), account, income, "income", "0.0000000000000000000000000001", new(2026, 10, 13)), default);
 
         var summary = Assert.Single((await new LedgerSummaryQueries(scope.Repository, scope.AccountRepository, scope.Writes)
             .GetAsync(Owner, default)).Accounts);
@@ -168,7 +270,7 @@ public sealed class LedgerMongoIntegrationTests
         Assert.Equal(2, (await scope.Transactions.GetAsync(Owner, initial.Id, default)).Version);
     }
 
-    private static CreateTransactionCommand Command(Guid account, Guid category) => new(account, category, "expense", "12.3400000000000000001", new(2026, 10, 6));
+    private static CreateTransactionCommand Command(Guid account, Guid category) => new(Guid.NewGuid(), account, category, "expense", "12.3400000000000000001", new(2026, 10, 6));
 
     private sealed class Fixture(IMongoClient client, IMongoDatabase database) : IAsyncDisposable
     {
@@ -213,9 +315,23 @@ public sealed class LedgerMongoIntegrationTests
 
     private sealed class BarrierRepository(ITransactionRepository inner) : ITransactionRepository
     {
+        public bool ReceiptInsertAborted { get; private set; }
         public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int calls;
+        public Task<TransactionCreateReceipt?> FindCreateReceiptAsync(UserIdentity owner, Guid operationId, CancellationToken ct) => inner.FindCreateReceiptAsync(owner, operationId, ct);
+        public async Task SaveCreateReceiptAsync(UserIdentity owner, Guid operationId, TransactionCreateReceipt receipt, CancellationToken ct)
+        {
+            try { await inner.SaveCreateReceiptAsync(owner, operationId, receipt, ct); }
+            catch (MongoException error)
+            {
+                // MongoDB versions may report a stale-snapshot unique-index race as either
+                // duplicate-key or a transient write conflict. Both must abort the ledger insert.
+                ReceiptInsertAborted = error.HasErrorLabel("TransientTransactionError") ||
+                    error is MongoWriteException write && write.WriteError.Category == ServerErrorCategory.DuplicateKey;
+                throw;
+            }
+        }
         public Task<IReadOnlyList<AccountTransactionTotals>> TotalsAsync(UserIdentity owner, CancellationToken ct) => inner.TotalsAsync(owner, ct);
         private async Task Pause(CancellationToken ct) { if (Interlocked.Increment(ref calls) == 1) { Reached.SetResult(); await Release.Task.WaitAsync(ct); } }
         public Task<FinancialTransaction?> FindAsync(UserIdentity owner, Guid id, CancellationToken ct) => inner.FindAsync(owner, id, ct);

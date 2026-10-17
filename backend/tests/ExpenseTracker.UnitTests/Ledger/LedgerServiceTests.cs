@@ -75,7 +75,7 @@ public sealed class LedgerServiceTests
         var transactionService = new TransactionService(transactions, accounts, categories, writes, new FixedClock());
         var account = await accountService.CreateAsync(Owner, new("Wallet", "cash", "USD", "79228162514264337593543950335"), default);
         var category = await categoryService.CreateAsync(Owner, new("Salary", "income"), default);
-        await transactionService.CreateAsync(Owner, new(account.Id, category.Id, "income", "1", new DateOnly(2026, 10, 13)), default);
+        await transactionService.CreateAsync(Owner, new(Guid.NewGuid(), account.Id, category.Id, "income", "1", new DateOnly(2026, 10, 13)), default);
 
         var summary = await new LedgerSummaryQueries(transactions, accounts, writes).GetAsync(Owner, default);
 

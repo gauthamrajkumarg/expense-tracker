@@ -28,7 +28,7 @@ public static class TransactionEndpoints
         group.MapPost("", (CreateTransactionRequest request, ICurrentUser currentUser, TransactionService service,
             CancellationToken cancellationToken) => LedgerEndpointResults.ExecuteAsync(async () =>
             {
-                var transaction = await service.CreateAsync(currentUser.RequireIdentity(), new(request.AccountId, request.CategoryId,
+                var transaction = await service.CreateAsync(currentUser.RequireIdentity(), new(request.OperationId, request.AccountId, request.CategoryId,
                     request.TransactionType, request.Amount, request.OccurredOn, request.Note, request.Currency, request.Merchant), cancellationToken);
                 return Results.Created($"/api/transactions/{transaction.Id:D}", TransactionResponse.FromDomain(transaction));
             })).WithLedgerContract<TransactionResponse>("CreateTransaction", StatusCodes.Status201Created);

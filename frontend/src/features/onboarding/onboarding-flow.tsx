@@ -216,7 +216,11 @@ export function OnboardingFlow({
               )
             }
           />
-          <TransactionWorkspace revision={revision} />
+          <TransactionWorkspace
+            key={data.profile.id}
+            ownerId={data.profile.id}
+            revision={revision}
+          />
         </section>
         <section
           id="accounts"

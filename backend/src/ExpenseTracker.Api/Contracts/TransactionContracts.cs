@@ -6,7 +6,7 @@ using ExpenseTracker.Domain.Transactions;
 namespace ExpenseTracker.Api.Contracts;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record CreateTransactionRequest(Guid AccountId, Guid CategoryId, string TransactionType, string Amount,
+public sealed record CreateTransactionRequest([property: JsonRequired] Guid OperationId, Guid AccountId, Guid CategoryId, string TransactionType, string Amount,
     DateOnly OccurredOn, string? Note = null, string? Currency = null, string? Merchant = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateTransactionRequest(Guid AccountId, Guid CategoryId, string TransactionType, string Amount,

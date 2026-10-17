@@ -16,7 +16,12 @@ import type { Account } from "@/features/onboarding/adapter";
 import { Select } from "@/components/ui/select";
 import { transactionApi } from "./adapter";
 import { TransactionPreview } from "./transaction-preview";
-import type { InterpretationDraft, NewTransaction, Transaction } from "./types";
+import type {
+  CreateRecovery,
+  InterpretationDraft,
+  NewTransaction,
+  Transaction,
+} from "./types";
 
 export function QuickEntry({
   disabled = false,
@@ -24,12 +29,14 @@ export function QuickEntry({
   onAmbiguousCreate,
   accounts = [],
   recoveryFocus,
+  createRecovery,
 }: {
   disabled?: boolean;
   onSaved: (transaction: Transaction) => void;
   onAmbiguousCreate?: (draft: NewTransaction) => Promise<void> | void;
   accounts?: Account[];
   recoveryFocus?: RefObject<HTMLElement | null>;
+  createRecovery?: CreateRecovery;
 }) {
   const [text, setText] = useState("");
   const [locale, setLocale] = useState("");
@@ -196,6 +203,7 @@ export function QuickEntry({
       >
         {draft && (
           <TransactionPreview
+            createRecovery={createRecovery}
             draft={draft}
             onPendingChange={setSaving}
             onAmbiguousCreate={

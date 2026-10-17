@@ -22,6 +22,7 @@ public sealed class LedgerIndexes(IMongoDatabase database)
             await accounts.Indexes.CreateManyAsync(AccountIndexes(), cancellationToken);
             await categories.Indexes.CreateManyAsync(CategoryIndexes(), cancellationToken);
             await database.GetCollection<TransactionDocument>("transactions").Indexes.CreateManyAsync(TransactionIndexes(), cancellationToken);
+            await database.GetCollection<TransactionCreateReceiptDocument>("transactionCreateReceipts").Indexes.CreateOneAsync(ReceiptIndex(), cancellationToken: cancellationToken);
             foreach (var category in SystemCategories.All)
             {
                 var document = CategoryDocument.FromDomain(category);
@@ -83,6 +84,10 @@ public sealed class LedgerIndexes(IMongoDatabase database)
             new(keys.Ascending(c => c.Status).Ascending(c => c.NormalizedName), new CreateIndexOptions { Name = "category_owner_type_status_name", Collation = Collation.Simple })
         ];
     }
+
+    internal static CreateIndexModel<TransactionCreateReceiptDocument> ReceiptIndex() => new(
+        Builders<TransactionCreateReceiptDocument>.IndexKeys.Ascending("owner.issuer").Ascending("owner.subject").Ascending(r => r.OperationId),
+        new CreateIndexOptions { Name = "transaction_create_owner_operation", Unique = true, Collation = Collation.Simple });
 
     internal static CreateIndexModel<TransactionDocument>[] TransactionIndexes()
     {

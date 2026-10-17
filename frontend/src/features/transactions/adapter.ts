@@ -68,18 +68,24 @@ export const transactionApi = {
     ),
   create: async (body: NewTransaction) => {
     try {
-      return await read(
+      const saved = await read(
         apiClient.POST("/api/transactions", { ...options(), body }),
       );
+      if (!saved || typeof saved.id !== "string" || !saved.id)
+        throw new LedgerError(201);
+      return saved;
     } catch (error) {
       if (
         error instanceof LedgerError &&
-        (error.status === 0 || error.status >= 500)
+        (error.status === 0 ||
+          (error.status >= 200 && error.status < 300) ||
+          error.status === 409 ||
+          error.status >= 500)
       ) {
         throw new LedgerError(
           error.status,
           error.fields,
-          "We could not confirm whether this transaction was saved. Review transactions for its account and date before adding it again.",
+          "We could not confirm whether this transaction was saved. Retry the same save to recover its result safely.",
           true,
         );
       }

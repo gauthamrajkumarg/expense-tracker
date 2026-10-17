@@ -11,6 +11,62 @@ namespace ExpenseTracker.IntegrationTests;
 
 public sealed class TransactionTests
 {
+    [Fact]
+    public async Task Keyed_create_replays_original_result_after_edit_delete_and_reference_archive()
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory);
+        var (account, category) = await References(client);
+        var operationId = Guid.NewGuid();
+        var body = new { operationId, accountId = account, categoryId = category, transactionType = "expense", amount = "12", occurredOn = "2026-10-06" };
+        using var first = await client.PostAsJsonAsync("/api/transactions", body);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var original = await first.Content.ReadAsStringAsync(); var id = (await Json(first)).GetProperty("id").GetGuid();
+        using var replay = await client.PostAsJsonAsync("/api/transactions", body);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode); Assert.Equal(original, await replay.Content.ReadAsStringAsync());
+        using var edit = await client.PatchAsJsonAsync($"/api/transactions/{id}", Body(account, category, amount: "30", version: 1));
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        using var delete = await client.DeleteAsync($"/api/transactions/{id}?version=2"); Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+        using var archive = await client.DeleteAsync($"/api/accounts/{account}?version=1"); Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
+        using var replayAfterDelete = await client.PostAsJsonAsync("/api/transactions", body);
+        Assert.Equal(HttpStatusCode.Created, replayAfterDelete.StatusCode); Assert.Equal(original, await replayAfterDelete.Content.ReadAsStringAsync());
+        using var list = await client.GetAsync("/api/transactions"); Assert.Empty((await Json(list)).GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Key_conflict_is_409_while_new_keys_and_other_owners_allow_identical_transactions()
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory); using var other = Client(factory, "other");
+        var (account, category) = await References(client); var (otherAccount, otherCategory) = await References(other);
+        var operationId = Guid.NewGuid();
+        object BodyWithKey(Guid key, Guid accountId, Guid categoryId, string amount = "12") => new { operationId = key, accountId, categoryId, transactionType = "expense", amount, occurredOn = "2026-10-06" };
+        using var first = await client.PostAsJsonAsync("/api/transactions", BodyWithKey(operationId, account, category));
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        using var conflict = await client.PostAsJsonAsync("/api/transactions", BodyWithKey(operationId, account, category, "13"));
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        using var invalidConflict = await client.PostAsJsonAsync("/api/transactions", BodyWithKey(operationId, account, category, "invalid"));
+        Assert.Equal(HttpStatusCode.Conflict, invalidConflict.StatusCode);
+        using var identical = await client.PostAsJsonAsync("/api/transactions", BodyWithKey(Guid.NewGuid(), account, category));
+        Assert.Equal(HttpStatusCode.Created, identical.StatusCode); Assert.NotEqual((await Json(first)).GetProperty("id"), (await Json(identical)).GetProperty("id"));
+        using var isolated = await other.PostAsJsonAsync("/api/transactions", BodyWithKey(operationId, otherAccount, otherCategory));
+        Assert.Equal(HttpStatusCode.Created, isolated.StatusCode);
+        using var list = await client.GetAsync("/api/transactions"); Assert.Equal(2, (await Json(list)).GetProperty("items").GetArrayLength());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    [InlineData("invalid")]
+    public async Task Create_requires_a_nonempty_operation_uuid(string? operationId)
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory);
+        var (account, category) = await References(client);
+        var body = new Dictionary<string, object> { ["accountId"] = account, ["categoryId"] = category, ["transactionType"] = "expense", ["amount"] = "12", ["occurredOn"] = "2026-10-06" };
+        if (operationId is not null) body["operationId"] = operationId;
+        using var response = await client.PostAsJsonAsync("/api/transactions", body);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var list = await client.GetAsync("/api/transactions"); Assert.Empty((await Json(list)).GetProperty("items").EnumerateArray());
+    }
+
     [Theory]
     [InlineData("from", "2026-02-30")]
     [InlineData("to", "private-date")]
@@ -29,7 +85,7 @@ public sealed class TransactionTests
         var (account, category) = await References(client);
         foreach (var date in new[] { "2026-10-06", "2026-10-05" })
         {
-            using var created = await client.PostAsJsonAsync("/api/transactions", new { accountId = account, categoryId = category, transactionType = "expense", amount = "3", occurredOn = date, merchant = "  Café   North  ", note = "Receipt [42]" });
+            using var created = await client.PostAsJsonAsync("/api/transactions", new { operationId = Guid.NewGuid(), accountId = account, categoryId = category, transactionType = "expense", amount = "3", occurredOn = date, merchant = "  Café   North  ", note = "Receipt [42]" });
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
             var item = await Json(created); Assert.Equal("Café   North", item.GetProperty("merchant").GetString()); Assert.Equal("Receipt [42]", item.GetProperty("note").GetString());
             using var get = await client.GetAsync($"/api/transactions/{item.GetProperty("id").GetString()}"); Assert.Equal("Café   North", (await Json(get)).GetProperty("merchant").GetString());
@@ -230,7 +286,7 @@ public sealed class TransactionTests
     }
 
     private static object Body(Guid accountId, Guid categoryId, string amount = "12.3400000000000000001", string date = "2026-10-06", string type = "expense", string? currency = null, long? version = null) =>
-        version is null ? new { accountId, categoryId, amount, occurredOn = date, transactionType = type, currency, note = "Lunch" } :
+        version is null ? new { operationId = Guid.NewGuid(), accountId, categoryId, amount, occurredOn = date, transactionType = type, currency, note = "Lunch" } :
         (object)new { accountId, categoryId, amount, occurredOn = date, transactionType = type, currency, note = "Lunch", version = version.Value };
 
     private static async Task<(Guid, Guid)> References(HttpClient client)

@@ -15,7 +15,12 @@ import {
   requiredErrors,
 } from "@/features/onboarding/form-feedback";
 import { transactionApi } from "./adapter";
-import type { NewTransaction, Transaction, TransactionDraft } from "./types";
+import type {
+  CreateRecovery,
+  NewTransaction,
+  Transaction,
+  TransactionDraft,
+} from "./types";
 function calendarToday() {
   const today = new Date();
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
@@ -29,6 +34,7 @@ export function TransactionForm({
   onPendingChange,
   onAmbiguousCreate,
   captureReview = false,
+  createRecovery,
 }: {
   initialDraft?: TransactionDraft;
   mode: "create" | "edit";
@@ -38,17 +44,21 @@ export function TransactionForm({
   onPendingChange?: (pending: boolean) => void;
   onAmbiguousCreate?: (draft: NewTransaction) => Promise<void> | void;
   captureReview?: boolean;
+  createRecovery?: CreateRecovery;
 }) {
-  const [value, setValue] = useState<NewTransaction>(() => ({
-    accountId: initialDraft?.accountId ?? "",
-    categoryId: initialDraft?.categoryId ?? "",
-    transactionType: initialDraft?.transactionType ?? "expense",
-    amount: initialDraft?.amount ?? "",
-    occurredOn: initialDraft?.occurredOn ?? calendarToday(),
-    note: initialDraft?.note ?? "",
-    merchant: initialDraft?.merchant ?? "",
-  }));
+  const [value, setValue] = useState<Omit<NewTransaction, "operationId">>(
+    () => ({
+      accountId: initialDraft?.accountId ?? "",
+      categoryId: initialDraft?.categoryId ?? "",
+      transactionType: initialDraft?.transactionType ?? "expense",
+      amount: initialDraft?.amount ?? "",
+      occurredOn: initialDraft?.occurredOn ?? calendarToday(),
+      note: initialDraft?.note ?? "",
+      merchant: initialDraft?.merchant ?? "",
+    }),
+  );
   const baseline = useRef(value);
+  const operationId = useRef<string | null>(null);
   const [latestRecord, setLatestRecord] = useState<Transaction | null>(null);
   const [conflicts, setConflicts] = useState<string[]>([]);
   const [version, setVersion] = useState(initialDraft?.version);
@@ -156,22 +166,35 @@ export function TransactionForm({
     setError(null);
     setNotice("");
     // A capture currency hint is checked by the server, never an independent currency choice.
-    const body: NewTransaction = {
+    const body = {
       ...value,
       currency:
         (mode === "create" ? captureCurrency : undefined) ?? selected?.currency,
     };
+    const createBody: NewTransaction = {
+      ...body,
+      operationId: (operationId.current ??= crypto.randomUUID()),
+    };
     try {
+      if (mode === "create") createRecovery?.retain(createBody);
       const saved =
         mode === "edit" && initialDraft?.id && version !== undefined
           ? await transactionApi.update(initialDraft.id, { ...body, version })
           : mode === "create"
-            ? await transactionApi.create(body)
+            ? await transactionApi.create(createBody)
             : (() => {
                 throw new LedgerError(409);
               })();
+      operationId.current = null;
+      if (mode === "create") createRecovery?.clear();
       if (mounted.current) onSaved(saved);
     } catch (error) {
+      if (
+        mode === "create" &&
+        error instanceof LedgerError &&
+        !error.ambiguousCreate
+      )
+        createRecovery?.clear();
       if (
         mode === "create" &&
         error instanceof LedgerError &&
@@ -179,9 +202,9 @@ export function TransactionForm({
       ) {
         setUnresolvedCreate(true);
         try {
-          await onAmbiguousCreate?.(body);
+          await onAmbiguousCreate?.(createBody);
         } catch {
-          // A failed lookup cannot make an uncertain create safe to submit again.
+          // A failed recovery handoff cannot authorize another create.
         }
       }
       if (mounted.current) setError(error as LedgerError);
@@ -221,7 +244,7 @@ export function TransactionForm({
         setValue(merged);
         baseline.current = Object.fromEntries(
           fields.map((field) => [field, latest[field] ?? ""]),
-        ) as NewTransaction;
+        ) as Omit<NewTransaction, "operationId">;
         setLatestRecord(latest);
         setConflicts(changed);
         setVersion(latest.version);
@@ -471,8 +494,7 @@ export function TransactionForm({
       </fieldset>
       {unresolvedCreate && (
         <p role="status">
-          Saving is blocked until you review the uncertain save in transaction
-          history.
+          Saving is blocked until the same save is confirmed by the server.
         </p>
       )}
       <Button

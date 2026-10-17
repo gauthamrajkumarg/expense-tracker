@@ -27,6 +27,7 @@ it("sends decimal strings, generated query filters, PATCH versions, and DELETE v
     ).items[0].amount,
   ).toBe("12345678901234567890.12");
   await transactionApi.create({
+    operationId: "b97b5b2e-48c1-4eaa-bcff-50242acfb1bc",
     accountId: "a",
     categoryId: "c",
     transactionType: "expense",
@@ -72,13 +73,14 @@ it("preserves server field errors and distinguishes concurrency/network failures
   await expect(transactionApi.list({})).rejects.toBeInstanceOf(LedgerError);
 });
 
-it("does not tell users to retry an ambiguous transaction create", async () => {
+it("directs ambiguous creates to retry the same keyed save", async () => {
   installLedgerApi(async () => {
     throw new Error("response lost");
   });
 
   await expect(
     transactionApi.create({
+      operationId: "b97b5b2e-48c1-4eaa-bcff-50242acfb1bc",
       accountId: "a",
       categoryId: "c",
       transactionType: "expense",
@@ -87,6 +89,27 @@ it("does not tell users to retry an ambiguous transaction create", async () => {
     }),
   ).rejects.toMatchObject({
     message:
-      "We could not confirm whether this transaction was saved. Review transactions for its account and date before adding it again.",
+      "We could not confirm whether this transaction was saved. Retry the same save to recover its result safely.",
   });
 });
+
+it.each([null, {}])(
+  "keeps a successful status with no authoritative create result ambiguous: %j",
+  async (result) => {
+    installLedgerApi(async () =>
+      result === null
+        ? new Response(null, { status: 201 })
+        : Response.json(result, { status: 201 }),
+    );
+    await expect(
+      transactionApi.create({
+        operationId: "b97b5b2e-48c1-4eaa-bcff-50242acfb1bc",
+        accountId: "a",
+        categoryId: "c",
+        transactionType: "expense",
+        amount: "10",
+        occurredOn: "2026-10-13",
+      }),
+    ).rejects.toMatchObject({ ambiguousCreate: true });
+  },
+);

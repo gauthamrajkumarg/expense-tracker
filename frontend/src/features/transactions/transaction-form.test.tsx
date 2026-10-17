@@ -11,6 +11,44 @@ import {
 } from "./test-fixtures";
 import { TransactionForm } from "./transaction-form";
 afterEach(() => vi.unstubAllGlobals());
+it("assigns a UUID to a create submission and gives an explicit new draft a new UUID", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  installTransactions(async (request) => {
+    if (request.method === "POST") {
+      bodies.push(await request.json());
+      return Response.json(transaction, { status: 201 });
+    }
+  });
+  const { unmount } = render(
+    <TransactionForm
+      mode="create"
+      initialDraft={transaction}
+      onSaved={() => undefined}
+    />,
+  );
+  await screen.findByRole("combobox", { name: "Account" });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save transaction" }),
+  );
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0].operationId).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  unmount();
+  render(
+    <TransactionForm
+      mode="create"
+      initialDraft={transaction}
+      onSaved={() => undefined}
+    />,
+  );
+  await screen.findByRole("combobox", { name: "Account" });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save transaction" }),
+  );
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  expect(bodies[1].operationId).not.toBe(bodies[0].operationId);
+});
 it("merges only dirty fields onto concurrent server changes and shows the latest record", async () => {
   let fail = true;
   let sent: unknown;
@@ -129,6 +167,7 @@ it("keeps a create blocked after reconciliation and passes the submitted draft",
   );
   await waitFor(() => expect(onAmbiguousCreate).toHaveBeenCalledOnce());
   expect(onAmbiguousCreate).toHaveBeenCalledWith({
+    operationId: expect.any(String),
     accountId: account.id,
     categoryId: category.id,
     transactionType: "expense",

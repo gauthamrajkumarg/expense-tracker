@@ -1,17 +1,24 @@
 "use client";
 import { TransactionForm } from "./transaction-form";
-import type { InterpretationDraft, NewTransaction, Transaction } from "./types";
+import type {
+  CreateRecovery,
+  InterpretationDraft,
+  NewTransaction,
+  Transaction,
+} from "./types";
 
 export function TransactionPreview({
   draft,
   onSaved,
   onPendingChange,
   onAmbiguousCreate,
+  createRecovery,
 }: {
   draft: InterpretationDraft;
   onSaved: (transaction: Transaction) => void;
   onPendingChange: (pending: boolean) => void;
   onAmbiguousCreate?: (draft: NewTransaction) => Promise<void> | void;
+  createRecovery?: CreateRecovery;
 }) {
   const fields = [
     ["Amount", draft.amount],
@@ -50,6 +57,7 @@ export function TransactionPreview({
         choosing another account also corrects the currency.
       </p>
       <TransactionForm
+        createRecovery={createRecovery}
         mode="create"
         captureReview
         onSaved={onSaved}

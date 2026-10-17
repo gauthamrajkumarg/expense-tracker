@@ -13,6 +13,36 @@ namespace ExpenseTracker.Infrastructure.Persistence.Ledger;
 public sealed class MongoTransactionRepository(IMongoDatabase database, LedgerIndexes indexes, MongoLedgerSession session) : ITransactionRepository
 {
     private readonly IMongoCollection<TransactionDocument> transactions = database.GetCollection<TransactionDocument>("transactions");
+    private readonly IMongoCollection<TransactionCreateReceiptDocument> receipts = database.GetCollection<TransactionCreateReceiptDocument>("transactionCreateReceipts");
+
+    public async Task<TransactionCreateReceipt?> FindCreateReceiptAsync(UserIdentity owner, Guid operationId, CancellationToken cancellationToken)
+    {
+        await indexes.EnsureAsync(cancellationToken);
+        var filter = ReceiptFilter(owner, operationId);
+        // Outside a write transaction use primary/majority committed data for reconciliation.
+        var collection = session.Current is null ? receipts.WithReadPreference(ReadPreference.Primary).WithReadConcern(ReadConcern.Majority) : receipts;
+        var document = await collection.FindLedger(session, filter).FirstOrDefaultAsync(cancellationToken);
+        return document is null ? null : new(document.Fingerprint, document.Transaction.ToDomain());
+    }
+
+    public Task SaveCreateReceiptAsync(UserIdentity owner, Guid operationId, TransactionCreateReceipt receipt, CancellationToken cancellationToken)
+    {
+        EnsureOwner(owner, receipt.Transaction);
+        // Do not swallow duplicate-key here: it aborts the whole transaction, including the
+        // newly inserted ledger item. The service reconciles only after the coordinator exits.
+        return receipts.InsertOneAsync(session.Require(), new TransactionCreateReceiptDocument
+        {
+            Owner = LedgerOwnerDocument.FromIdentity(owner),
+            OperationId = operationId.ToString("D"),
+            Fingerprint = receipt.Fingerprint,
+            Transaction = TransactionDocument.FromDomain(receipt.Transaction)
+        }, cancellationToken: cancellationToken);
+    }
+
+    internal static FilterDefinition<TransactionCreateReceiptDocument> ReceiptFilter(UserIdentity owner, Guid operationId) =>
+        Builders<TransactionCreateReceiptDocument>.Filter.Eq("owner.issuer", owner.Issuer) &
+        Builders<TransactionCreateReceiptDocument>.Filter.Eq("owner.subject", owner.Subject) &
+        Builders<TransactionCreateReceiptDocument>.Filter.Eq(r => r.OperationId, operationId.ToString("D"));
 
     public async Task<IReadOnlyList<AccountTransactionTotals>> TotalsAsync(UserIdentity owner, CancellationToken cancellationToken)
     {

@@ -18,7 +18,13 @@ import { TransactionList } from "./transaction-list";
 import { QuickEntry } from "./quick-entry";
 import { LedgerSummaries } from "./ledger-summaries";
 import type { NewTransaction, Transaction, TransactionPage } from "./types";
-export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
+export function TransactionWorkspace({
+  revision = 0,
+  ownerId,
+}: {
+  revision?: number;
+  ownerId?: string;
+}) {
   const { search, query, navigate } = useTransactionUrl();
   const [references, setReferences] = useState<{
     accounts: Account[];
@@ -39,10 +45,10 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
   const [deleteError, setDeleteError] = useState<LedgerError | null>(null);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
+  const [recoveryReady, setRecoveryReady] = useState(!ownerId);
+  const [recoveryError, setRecoveryError] = useState("");
   const [unresolvedCreate, setUnresolvedCreate] = useState<{
     draft: NewTransaction;
-    page?: TransactionPage;
-    cursor?: string;
     pending: boolean;
     error?: LedgerError;
   } | null>(null);
@@ -57,6 +63,53 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
   const loading = result?.key !== requestKey;
   const page = loading ? undefined : result?.page;
   const error = loading ? undefined : result?.error;
+  const storageKey = ownerId
+    ? `expense-tracker:pending-create:${ownerId}`
+    : null;
+  const createRecovery = {
+    retain(draft: NewTransaction) {
+      if (!storageKey) return;
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify(draft));
+      } catch {
+        throw new LedgerError(
+          0,
+          {},
+          "This browser could not retain your save for recovery. No request was sent. Enable session storage and try again.",
+        );
+      }
+    },
+    clear() {
+      try {
+        if (storageKey) sessionStorage.removeItem(storageKey);
+      } catch {
+        /* A retained confirmed request can safely be replayed after a reload. */
+      }
+    },
+  };
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve().then(() => {
+      if (!live) return;
+      try {
+        const stored = storageKey ? sessionStorage.getItem(storageKey) : null;
+        if (stored)
+          setUnresolvedCreate({
+            draft: JSON.parse(stored) as NewTransaction,
+            pending: false,
+          });
+      } catch {
+        setRecoveryError(
+          "Your pending save could not be restored. Restore browser session storage before creating another transaction.",
+        );
+        return;
+      }
+      setRecoveryReady(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [storageKey]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -98,25 +151,22 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
     setNotice(message);
     setAttempt((count) => count + 1);
   }
-  async function loadCreateReview(draft: NewTransaction, cursor?: string) {
+  async function retryCreate(draft: NewTransaction) {
     if (reviewingCreate.current) return;
     reviewingCreate.current = true;
-    setUnresolvedCreate({ draft, cursor, pending: true });
+    setUnresolvedCreate({ draft, pending: true });
     try {
-      const page = await transactionApi.list({
-        accountId: draft.accountId,
-        from: draft.occurredOn,
-        to: draft.occurredOn,
-        limit: 50,
-        ...(cursor ? { cursor } : {}),
-      });
+      await transactionApi.create(draft);
+      createRecovery.clear();
       if (!mounted.current) return;
-      setUnresolvedCreate({ draft, cursor, page, pending: false });
+      setUnresolvedCreate(null);
+      setReferenceAttempt((count) => count + 1);
+      if (query.cursor) navigate({ cursor: "" }, false);
+      refresh("Transaction saved.");
     } catch (error) {
       if (mounted.current)
         setUnresolvedCreate({
           draft,
-          cursor,
           pending: false,
           error: error as LedgerError,
         });
@@ -124,11 +174,10 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
       reviewingCreate.current = false;
     }
   }
-  async function reconcileAmbiguousCreate(draft: NewTransaction) {
+  function reconcileAmbiguousCreate(draft: NewTransaction) {
     setEditor(null);
     setPending(false);
-    setAttempt((count) => count + 1);
-    await loadCreateReview(draft);
+    setUnresolvedCreate({ draft, pending: false });
   }
   function openEditor(
     transaction: Transaction | "create",
@@ -254,16 +303,18 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
         </div>
         <Button
           ref={add}
-          disabled={!references || unresolvedCreate !== null}
+          disabled={!references || !recoveryReady || unresolvedCreate !== null}
           onClick={(event) => openEditor("create", event.currentTarget)}
         >
           Add transaction
         </Button>
       </div>
       <QuickEntry
+        createRecovery={createRecovery}
         accounts={references?.accounts}
         disabled={
           !references ||
+          !recoveryReady ||
           editor !== null ||
           deleting !== null ||
           unresolvedCreate !== null
@@ -275,29 +326,24 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
           refresh("Transaction saved.");
         }}
       />
+      {recoveryError && <FormSummary>{recoveryError}</FormSummary>}
       {unresolvedCreate && (
         <section
-          aria-label="Review uncertain save"
+          aria-label="Recover uncertain save"
           className="bg-card space-y-4 rounded-xl border p-4"
         >
           <h3 ref={recoveryHeading} tabIndex={-1} className="font-bold">
-            Review uncertain save
+            Recover uncertain save
           </h3>
           <p role="alert">
             We could not confirm whether this transaction was saved. New
-            transactions are blocked while you review every page for this
-            account and date. Similar details do not prove a save succeeded.
+            transactions are blocked until the server confirms this save.
+            Retrying sends the same request and cannot add a duplicate.
           </p>
           <p className="break-words">
             Submitted: {unresolvedCreate.draft.occurredOn} ·{" "}
-            {references?.accounts.find(
-              (account) => account.id === unresolvedCreate.draft.accountId,
-            )?.name ?? unresolvedCreate.draft.accountId}{" "}
-            · {unresolvedCreate.draft.transactionType} ·{" "}
-            {unresolvedCreate.draft.currency} {unresolvedCreate.draft.amount} ·{" "}
-            {references?.categories.find(
-              (category) => category.id === unresolvedCreate.draft.categoryId,
-            )?.name ?? unresolvedCreate.draft.categoryId}
+            {unresolvedCreate.draft.transactionType} ·{" "}
+            {unresolvedCreate.draft.currency} {unresolvedCreate.draft.amount}
           </p>
           {unresolvedCreate.draft.merchant && (
             <p>Merchant: {unresolvedCreate.draft.merchant}</p>
@@ -305,95 +351,23 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
           {unresolvedCreate.draft.note && (
             <p>Note: {unresolvedCreate.draft.note}</p>
           )}
-          {unresolvedCreate.pending && (
-            <p role="status">Loading save review…</p>
-          )}
           {unresolvedCreate.error && (
-            <>
-              <FormSummary>
-                History could not be loaded. The save remains uncertain.{" "}
-                {unresolvedCreate.error.message}
-              </FormSummary>
-              {unresolvedCreate.error.status === 401 ? (
+            <FormSummary>
+              The save remains unresolved. {unresolvedCreate.error.message}
+              {unresolvedCreate.error.status === 409 &&
+                " This operation has different saved details. Contact support before creating another transaction."}
+              {unresolvedCreate.error.status === 401 && (
                 <a href="/auth/login" className="block min-h-11 p-3">
                   Sign in again
                 </a>
-              ) : (
-                <Button
-                  onClick={() =>
-                    void loadCreateReview(
-                      unresolvedCreate.draft,
-                      unresolvedCreate.cursor,
-                    )
-                  }
-                >
-                  Retry save review
-                </Button>
               )}
-            </>
+            </FormSummary>
           )}
-          {unresolvedCreate.page && (
-            <>
-              {unresolvedCreate.page.items.length === 0 && (
-                <p>No transactions found for this account and date.</p>
-              )}
-              <ul aria-label="Save review history" className="space-y-3">
-                {unresolvedCreate.page.items.map((transaction) => (
-                  <li key={transaction.id} className="break-words">
-                    <p>
-                      {transaction.occurredOn} · {transaction.transactionType} ·{" "}
-                      {transaction.currency} {transaction.amount} ·{" "}
-                      {references?.categories.find(
-                        (category) => category.id === transaction.categoryId,
-                      )?.name ?? transaction.categoryId}
-                    </p>
-                    {transaction.merchant && (
-                      <p>Merchant: {transaction.merchant}</p>
-                    )}
-                    {transaction.note && <p>{transaction.note}</p>}
-                  </li>
-                ))}
-              </ul>
-              {unresolvedCreate.page.nextCursor && (
-                <Button
-                  onClick={() =>
-                    void loadCreateReview(
-                      unresolvedCreate.draft,
-                      unresolvedCreate.page!.nextCursor!,
-                    )
-                  }
-                >
-                  Next review page
-                </Button>
-              )}
-              {unresolvedCreate.cursor && (
-                <Button
-                  variant="ghost"
-                  onClick={() => void loadCreateReview(unresolvedCreate.draft)}
-                >
-                  First review page
-                </Button>
-              )}
-            </>
-          )}
-          <p>
-            Only allow another transaction after reviewing the history. Adding
-            the same transaction again may create a duplicate.
-          </p>
           <Button
-            disabled={
-              unresolvedCreate.pending ||
-              !unresolvedCreate.page ||
-              !!unresolvedCreate.page.nextCursor
-            }
-            onClick={() => {
-              setUnresolvedCreate(null);
-              setNotice(
-                "Save review acknowledged. No transaction was automatically retried.",
-              );
-            }}
+            disabled={unresolvedCreate.pending}
+            onClick={() => void retryCreate(unresolvedCreate.draft)}
           >
-            I reviewed all pages; allow a new transaction
+            {unresolvedCreate.pending ? "Confirming save…" : "Retry same save"}
           </Button>
         </section>
       )}
@@ -496,6 +470,7 @@ export function TransactionWorkspace({ revision = 0 }: { revision?: number }) {
       >
         {editor !== null && references && (
           <TransactionForm
+            createRecovery={createRecovery}
             key={editor === "create" ? "create" : editor.id}
             mode={editor === "create" ? "create" : "edit"}
             initialDraft={editor === "create" ? undefined : editor}

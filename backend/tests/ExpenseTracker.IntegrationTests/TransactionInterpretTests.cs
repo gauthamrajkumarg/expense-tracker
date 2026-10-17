@@ -155,7 +155,7 @@ public sealed class TransactionInterpretTests
         using var category = await client.PostAsJsonAsync("/api/categories", new { name = "Dining", transactionType = "expense" });
         using var a = JsonDocument.Parse(await account.Content.ReadAsStringAsync()); using var c = JsonDocument.Parse(await category.Content.ReadAsStringAsync());
         var aid = a.RootElement.GetProperty("id").GetGuid(); var cid = c.RootElement.GetProperty("id").GetGuid();
-        using var create = await client.PostAsJsonAsync("/api/transactions", new { accountId = aid, categoryId = cid, transactionType = "expense", amount = "1", occurredOn = "2026-10-06", merchant = "  CAFE  ", note = "Receipt" });
+        using var create = await client.PostAsJsonAsync("/api/transactions", new { operationId = Guid.NewGuid(), accountId = aid, categoryId = cid, transactionType = "expense", amount = "1", occurredOn = "2026-10-06", merchant = "  CAFE  ", note = "Receipt" });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         using var result = await client.PostAsJsonAsync(Route, new { text = "spent 12 THB at Cafe on 2026-10-06" });
         var draft = await result.Content.ReadFromJsonAsync<TransactionDraft>(); Assert.Equal(cid.ToString("D"), draft!.CategoryId.Value);
