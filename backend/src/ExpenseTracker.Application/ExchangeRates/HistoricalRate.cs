@@ -31,10 +31,13 @@ public sealed record HistoricalRateRequest
 public sealed record HistoricalRateResult
 {
     public HistoricalRateResult(HistoricalRateStatus status, string? rate, string provider,
-        string dataSetVersion, DateTimeOffset? effectiveAt, DateTimeOffset retrievedAt, string? reason)
+        string dataSetVersion, DateOnly effectiveDate, DateTimeOffset? effectiveAt, DateTimeOffset retrievedAt,
+        string? reason)
     {
         if (!Enum.IsDefined(status))
             throw new DomainValidationException("status", "Choose a valid rate status.");
+        if (effectiveDate == default)
+            throw new DomainValidationException("effectiveDate", "Choose an effective date.");
         Provider = ValidateLabel(provider, "provider");
         DataSetVersion = ValidateLabel(dataSetVersion, "dataSetVersion");
         if (reason is { Length: > 200 })
@@ -46,12 +49,11 @@ public sealed record HistoricalRateResult
         }
         else
         {
-            if (effectiveAt is null)
-                throw new DomainValidationException("effectiveAt", "An available rate needs its effective timestamp.");
             RateValidation.Validate(rate);
         }
         Status = status;
         Rate = rate;
+        EffectiveDate = effectiveDate;
         EffectiveAt = effectiveAt;
         RetrievedAt = retrievedAt;
         Reason = reason;
@@ -61,6 +63,7 @@ public sealed record HistoricalRateResult
     public string? Rate { get; }
     public string Provider { get; }
     public string DataSetVersion { get; }
+    public DateOnly EffectiveDate { get; }
     public DateTimeOffset? EffectiveAt { get; }
     public DateTimeOffset RetrievedAt { get; }
     public string? Reason { get; }
@@ -99,8 +102,9 @@ public sealed record HistoricalRateCacheEntry
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(result);
-        if (key.Provider != result.Provider || key.DataSetVersion != result.DataSetVersion)
-            throw new DomainValidationException("rate", "Cached rate source does not match its key.");
+        if (key.Provider != result.Provider || key.DataSetVersion != result.DataSetVersion ||
+            key.EffectiveDate != result.EffectiveDate)
+            throw new DomainValidationException("rate", "Cached rate provenance does not match its key.");
         Key = key;
         Result = result;
     }
