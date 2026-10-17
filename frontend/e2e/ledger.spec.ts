@@ -371,6 +371,9 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
       expect(
         api.writes.find((write) => write.path === "/api/transactions")!.body,
       ).toEqual({
+        operationId: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+        ),
         accountId,
         categoryId,
         transactionType: "expense",
