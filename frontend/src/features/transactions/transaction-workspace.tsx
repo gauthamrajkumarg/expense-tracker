@@ -41,6 +41,10 @@ export function TransactionWorkspace({
   const [attempt, setAttempt] = useState(0);
   const [referenceAttempt, setReferenceAttempt] = useState(0);
   const [editor, setEditor] = useState<Transaction | "create" | null>(null);
+  const [createCorrection, setCreateCorrection] = useState<{
+    draft: NewTransaction;
+    error: LedgerError;
+  } | null>(null);
   const [deleting, setDeleting] = useState<Transaction | null>(null);
   const [deleteError, setDeleteError] = useState<LedgerError | null>(null);
   const [pending, setPending] = useState(false);
@@ -164,11 +168,29 @@ export function TransactionWorkspace({
       if (query.cursor) navigate({ cursor: "" }, false);
       refresh("Transaction saved.");
     } catch (error) {
-      if (mounted.current)
+      const ledgerError = error as LedgerError;
+      if (ledgerError.status === 400 || ledgerError.status === 404) {
+        createRecovery.clear();
+        if (!mounted.current) return;
+        setUnresolvedCreate(null);
+        setReferenceAttempt((count) => count + 1);
+        setCreateCorrection({
+          draft,
+          error: new LedgerError(
+            ledgerError.status,
+            ledgerError.fields,
+            ledgerError.status === 400
+              ? "This save was rejected. Review the highlighted fields, correct your values, and save again."
+              : "This save was rejected. Review the account and category, correct your values, and save again.",
+          ),
+        });
+        trigger.current = add.current;
+        setEditor("create");
+      } else if (mounted.current)
         setUnresolvedCreate({
           draft,
           pending: false,
-          error: error as LedgerError,
+          error: ledgerError,
         });
     } finally {
       reviewingCreate.current = false;
@@ -186,6 +208,7 @@ export function TransactionWorkspace({
     trigger.current = button;
     setPending(false);
     setNotice("");
+    setCreateCorrection(null);
     setReferenceAttempt((count) => count + 1);
     setEditor(transaction);
   }
@@ -473,7 +496,12 @@ export function TransactionWorkspace({
             createRecovery={createRecovery}
             key={editor === "create" ? "create" : editor.id}
             mode={editor === "create" ? "create" : "edit"}
-            initialDraft={editor === "create" ? undefined : editor}
+            initialDraft={
+              editor === "create" ? createCorrection?.draft : editor
+            }
+            initialError={
+              editor === "create" ? createCorrection?.error : undefined
+            }
             {...references}
             onPendingChange={setPending}
             onAmbiguousCreate={reconcileAmbiguousCreate}

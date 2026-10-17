@@ -8,6 +8,19 @@ import {
   installTransactions,
 } from "./test-fixtures";
 import { TransactionWorkspace } from "./transaction-workspace";
+import type { NewTransaction } from "./types";
+const recoveryStorageKey = "expense-tracker:pending-create:owner-a";
+const retainedCreate: NewTransaction = {
+  operationId: "a11c8a84-6b94-42ab-af58-415386b226cf",
+  accountId: account.id,
+  categoryId: category.id,
+  transactionType: "expense",
+  currency: "THB",
+  amount: "12",
+  occurredOn: "2026-10-10",
+  merchant: "Corner cafe",
+  note: "Retained lunch",
+};
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
   sessionStorage.clear();
@@ -338,6 +351,181 @@ it("retains an unresolved request across remounts and isolates it by authenticat
     screen.queryByRole("region", { name: "Recover uncertain save" }),
   ).not.toBeInTheDocument();
 });
+it.each([400, 404])(
+  "reopens a restored create rejected with %s for correction using a fresh operation ID",
+  async (status) => {
+    const bodies: NewTransaction[] = [];
+    let accountReads = 0;
+    let categoryReads = 0;
+    installTransactions(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/accounts") accountReads++;
+      if (path === "/api/categories") categoryReads++;
+      if (request.method === "POST") {
+        bodies.push(await request.json());
+        return bodies.length === 1
+          ? Response.json(
+              {
+                errors:
+                  status === 400 ? { amount: ["Correct the amount."] } : {},
+              },
+              { status },
+            )
+          : Response.json(transaction, { status: 201 });
+      }
+    });
+    sessionStorage.setItem(recoveryStorageKey, JSON.stringify(retainedCreate));
+    const workspace = render(<TransactionWorkspace ownerId="owner-a" />);
+    await screen.findByRole("table");
+    const readsBeforeRetry = { accountReads, categoryReads };
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry same save" }),
+    );
+    const form = await screen.findByRole("dialog", { name: "Add transaction" });
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Recover uncertain save" }),
+    ).not.toBeInTheDocument();
+    expect(within(form).getByRole("alert")).toHaveTextContent(
+      /review|correct/i,
+    );
+    expect(within(form).getByRole("combobox", { name: "Type" })).toHaveValue(
+      "expense",
+    );
+    expect(within(form).getByRole("textbox", { name: "Amount" })).toHaveValue(
+      "12",
+    );
+    expect(within(form).getByRole("combobox", { name: "Account" })).toHaveValue(
+      account.id,
+    );
+    expect(
+      within(form).getByRole("combobox", { name: "Category" }),
+    ).toHaveValue(category.id);
+    expect(within(form).getByLabelText("Date")).toHaveValue("2026-10-10");
+    expect(
+      within(form).getByRole("textbox", { name: "Merchant (optional)" }),
+    ).toHaveValue("Corner cafe");
+    expect(
+      within(form).getByRole("textbox", { name: "Note (optional)" }),
+    ).toHaveValue("Retained lunch");
+    if (status === 400)
+      expect(within(form).getByText("Correct the amount.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(accountReads).toBeGreaterThan(readsBeforeRetry.accountReads);
+      expect(categoryReads).toBeGreaterThan(readsBeforeRetry.categoryReads);
+    });
+    await userEvent.selectOptions(
+      within(form).getByRole("combobox", { name: "Account" }),
+      "usd",
+    );
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Save transaction" }),
+    );
+    await screen.findByText("Transaction saved.");
+    expect(bodies[0]).toEqual(retainedCreate);
+    expect(bodies[1]).toEqual({
+      ...retainedCreate,
+      operationId: expect.any(String),
+      accountId: "usd",
+      currency: "USD",
+    });
+    expect(bodies[1].operationId).not.toBe(retainedCreate.operationId);
+    expect(
+      screen.getByRole("button", { name: "Add transaction" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: "Quick Entry" })).toBeEnabled();
+    workspace.unmount();
+    render(<TransactionWorkspace ownerId="owner-a" />);
+    await screen.findByRole("table");
+    expect(
+      screen.queryByRole("region", { name: "Recover uncertain save" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add transaction" }),
+    ).toBeEnabled();
+  },
+);
+it.each([400, 404])(
+  "clears a restored create rejected with %s after unmount so remount is unlocked",
+  async (status) => {
+    let rejectSave!: (response: Response) => void;
+    installTransactions(async (request) => {
+      if (request.method === "POST")
+        return new Promise<Response>((resolve) => {
+          rejectSave = resolve;
+        });
+    });
+    sessionStorage.setItem(recoveryStorageKey, JSON.stringify(retainedCreate));
+    const workspace = render(<TransactionWorkspace ownerId="owner-a" />);
+    await screen.findByRole("table");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry same save" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Confirming save…" }),
+    ).toBeDisabled();
+    workspace.unmount();
+    await act(async () => rejectSave(Response.json({}, { status })));
+    await waitFor(() =>
+      expect(sessionStorage.getItem(recoveryStorageKey)).toBeNull(),
+    );
+    render(<TransactionWorkspace ownerId="owner-a" />);
+    await screen.findByRole("table");
+    expect(
+      screen.queryByRole("region", { name: "Recover uncertain save" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add transaction" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: "Quick Entry" })).toBeEnabled();
+  },
+);
+it.each(["network", 500, 409, "malformed success", 401] as const)(
+  "retains the exact restored request and lock after %s, including remount",
+  async (outcome) => {
+    const bodies: NewTransaction[] = [];
+    installTransactions(async (request) => {
+      if (request.method === "POST") {
+        bodies.push(await request.json());
+        if (outcome === "network") throw new Error("response lost");
+        return Response.json(
+          {},
+          { status: outcome === "malformed success" ? 201 : outcome },
+        );
+      }
+    });
+    const stored = JSON.stringify(retainedCreate);
+    sessionStorage.setItem(recoveryStorageKey, stored);
+    const workspace = render(<TransactionWorkspace ownerId="owner-a" />);
+    await screen.findByRole("table");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry same save" }),
+    );
+    await screen.findByText(/The save remains unresolved/);
+    if (outcome === 401)
+      expect(
+        screen.getByRole("link", { name: "Sign in again" }),
+      ).toHaveAttribute("href", "/auth/login");
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBe(stored);
+    expect(
+      screen.getByRole("button", { name: "Add transaction" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Quick Entry" })).toBeDisabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    workspace.unmount();
+    render(<TransactionWorkspace ownerId="owner-a" />);
+    await screen.findByRole("region", { name: "Recover uncertain save" });
+    expect(
+      screen.getByRole("button", { name: "Add transaction" }),
+    ).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry same save" }),
+    );
+    await screen.findByText(/The save remains unresolved/);
+    expect(bodies).toEqual([retainedCreate, retainedCreate]);
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBe(stored);
+  },
+);
 it("does not send a create when its recovery request cannot be retained", async () => {
   let creates = 0;
   installTransactions(async (request) => {

@@ -27,6 +27,7 @@ function calendarToday() {
 }
 export function TransactionForm({
   initialDraft,
+  initialError,
   mode,
   onSaved,
   accounts: suppliedAccounts,
@@ -37,6 +38,7 @@ export function TransactionForm({
   createRecovery,
 }: {
   initialDraft?: TransactionDraft;
+  initialError?: LedgerError;
   mode: "create" | "edit";
   onSaved: (transaction: Transaction) => void;
   accounts?: Account[];
@@ -77,7 +79,7 @@ export function TransactionForm({
     accounts: Account[];
     categories: Category[];
   } | null>(null);
-  const [error, setError] = useState<LedgerError | null>(null);
+  const [error, setError] = useState<LedgerError | null>(initialError ?? null);
   const [referenceError, setReferenceError] = useState<LedgerError | null>(
     null,
   );
@@ -406,7 +408,7 @@ export function TransactionForm({
             value={value.accountId}
             onChange={(event) => {
               setValue({ ...value, accountId: event.target.value });
-              if (captureReview) setCaptureCurrency(undefined);
+              setCaptureCurrency(undefined);
             }}
           >
             <option value="">Choose an account</option>
