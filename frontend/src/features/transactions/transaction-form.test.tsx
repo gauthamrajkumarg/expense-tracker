@@ -105,7 +105,7 @@ it("sends merchant and note independently", async () => {
     }),
   );
 });
-it("reconciles recent history before allowing another create after an ambiguous failure", async () => {
+it("keeps a create blocked after reconciliation and passes the submitted draft", async () => {
   let releaseReconciliation!: () => void;
   const reconciliation = new Promise<void>((resolve) => {
     releaseReconciliation = resolve;
@@ -128,6 +128,16 @@ it("reconciles recent history before allowing another create after an ambiguous 
     screen.getByRole("button", { name: "Save transaction" }),
   );
   await waitFor(() => expect(onAmbiguousCreate).toHaveBeenCalledOnce());
+  expect(onAmbiguousCreate).toHaveBeenCalledWith({
+    accountId: account.id,
+    categoryId: category.id,
+    transactionType: "expense",
+    amount: transaction.amount,
+    occurredOn: "2026-10-11",
+    currency: "THB",
+    merchant: "",
+    note: transaction.note,
+  });
   expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   releaseReconciliation();
@@ -138,7 +148,37 @@ it("reconciles recent history before allowing another create after an ambiguous 
   ).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "Save transaction" }),
-  ).toBeEnabled();
+  ).toBeDisabled();
+});
+it("retains the unresolved create lock when the recovery lookup rejects", async () => {
+  let creates = 0;
+  installTransactions(async (request) => {
+    if (request.method === "POST") {
+      creates++;
+      throw new Error("connection lost");
+    }
+    return undefined;
+  });
+  render(
+    <TransactionForm
+      mode="create"
+      initialDraft={transaction}
+      onSaved={() => undefined}
+      onAmbiguousCreate={() => Promise.reject(new Error("lookup failed"))}
+    />,
+  );
+  await screen.findByRole("combobox", { name: "Account" });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save transaction" }),
+  );
+  await screen.findByRole("alert");
+  expect(
+    screen.getByRole("button", { name: "Save transaction" }),
+  ).toBeDisabled();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save transaction" }),
+  );
+  expect(creates).toBe(1);
 });
 it("derives currency from account and exposes only categories compatible with type", async () => {
   let body: unknown;

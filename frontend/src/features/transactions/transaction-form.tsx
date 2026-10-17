@@ -36,7 +36,7 @@ export function TransactionForm({
   accounts?: Account[];
   categories?: Category[];
   onPendingChange?: (pending: boolean) => void;
-  onAmbiguousCreate?: () => Promise<void> | void;
+  onAmbiguousCreate?: (draft: NewTransaction) => Promise<void> | void;
   captureReview?: boolean;
 }) {
   const [value, setValue] = useState<NewTransaction>(() => ({
@@ -73,6 +73,7 @@ export function TransactionForm({
   );
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
+  const [unresolvedCreate, setUnresolvedCreate] = useState(false);
   const [notice, setNotice] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const mounted = useRef(false);
@@ -145,7 +146,7 @@ export function TransactionForm({
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving.current) return;
+    if (saving.current || unresolvedCreate) return;
     const fields = requiredErrors(event.currentTarget);
     if (Object.keys(fields).length) {
       setError(new LedgerError(400, fields));
@@ -154,14 +155,13 @@ export function TransactionForm({
     setBusy(true);
     setError(null);
     setNotice("");
+    // A capture currency hint is checked by the server, never an independent currency choice.
+    const body: NewTransaction = {
+      ...value,
+      currency:
+        (mode === "create" ? captureCurrency : undefined) ?? selected?.currency,
+    };
     try {
-      // A capture currency hint is checked by the server, never an independent currency choice.
-      const body = {
-        ...value,
-        currency:
-          (mode === "create" ? captureCurrency : undefined) ??
-          selected?.currency,
-      };
       const saved =
         mode === "edit" && initialDraft?.id && version !== undefined
           ? await transactionApi.update(initialDraft.id, { ...body, version })
@@ -176,8 +176,14 @@ export function TransactionForm({
         mode === "create" &&
         error instanceof LedgerError &&
         error.ambiguousCreate
-      )
-        await onAmbiguousCreate?.();
+      ) {
+        setUnresolvedCreate(true);
+        try {
+          await onAmbiguousCreate?.(body);
+        } catch {
+          // A failed lookup cannot make an uncertain create safe to submit again.
+        }
+      }
       if (mounted.current) setError(error as LedgerError);
     } finally {
       if (mounted.current) setBusy(false);
@@ -463,7 +469,17 @@ export function TransactionForm({
           />
         </Field>
       </fieldset>
-      <Button type="submit" disabled={pending} className="w-full">
+      {unresolvedCreate && (
+        <p role="status">
+          Saving is blocked until you review the uncertain save in transaction
+          history.
+        </p>
+      )}
+      <Button
+        type="submit"
+        disabled={pending || unresolvedCreate}
+        className="w-full"
+      >
         {pending
           ? "Saving…"
           : mode === "edit"

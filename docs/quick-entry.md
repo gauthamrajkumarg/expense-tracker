@@ -2,6 +2,8 @@
 
 Quick Entry prepares a draft; it does not create a transaction. Every draft requires review. The editable preview uses the ordinary transaction form, and only **Confirm and save transaction** invokes the ordinary create endpoint. Escape/Close retains the original text. Add transaction remains the manual fallback. Alt+Q focuses Quick Entry when an editor is not already open.
 
+If a save response is lost or uncertain, the preview closes and the workspace displays the actual submitted values, including your edits. Quick Entry keeps its original text, but both create entry points are blocked until you review history for that account and occurrence date. Follow **Next review page** through all pages, retry any failed lookup, then explicitly acknowledge review to allow a new transaction. Similar entries or an empty page cannot confirm the outcome; adding the same transaction again can create a duplicate. There is no automatic retry.
+
 ## Supported grammar
 
 One line, at most 500 characters, in this order:

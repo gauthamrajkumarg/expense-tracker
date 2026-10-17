@@ -79,7 +79,7 @@ export const transactionApi = {
         throw new LedgerError(
           error.status,
           error.fields,
-          "We could not confirm whether this transaction was saved. Check recent transactions before adding it again.",
+          "We could not confirm whether this transaction was saved. Review transactions for its account and date before adding it again.",
           true,
         );
       }

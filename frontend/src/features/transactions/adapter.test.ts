@@ -87,6 +87,6 @@ it("does not tell users to retry an ambiguous transaction create", async () => {
     }),
   ).rejects.toMatchObject({
     message:
-      "We could not confirm whether this transaction was saved. Check recent transactions before adding it again.",
+      "We could not confirm whether this transaction was saved. Review transactions for its account and date before adding it again.",
   });
 });

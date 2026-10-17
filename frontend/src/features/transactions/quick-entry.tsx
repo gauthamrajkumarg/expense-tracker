@@ -1,5 +1,12 @@
 "use client";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FormSummary } from "@/components/ui/field";
@@ -9,18 +16,20 @@ import type { Account } from "@/features/onboarding/adapter";
 import { Select } from "@/components/ui/select";
 import { transactionApi } from "./adapter";
 import { TransactionPreview } from "./transaction-preview";
-import type { InterpretationDraft, Transaction } from "./types";
+import type { InterpretationDraft, NewTransaction, Transaction } from "./types";
 
 export function QuickEntry({
   disabled = false,
   onSaved,
   onAmbiguousCreate,
   accounts = [],
+  recoveryFocus,
 }: {
   disabled?: boolean;
   onSaved: (transaction: Transaction) => void;
-  onAmbiguousCreate?: () => Promise<void> | void;
+  onAmbiguousCreate?: (draft: NewTransaction) => Promise<void> | void;
   accounts?: Account[];
+  recoveryFocus?: RefObject<HTMLElement | null>;
 }) {
   const [text, setText] = useState("");
   const [locale, setLocale] = useState("");
@@ -183,12 +192,21 @@ export function QuickEntry({
         description="Edit the suggested fields, then explicitly confirm and save. Your source text stays here if you close."
         dismissible={!saving}
         returnFocus={input}
+        fallbackFocus={recoveryFocus}
       >
         {draft && (
           <TransactionPreview
             draft={draft}
             onPendingChange={setSaving}
-            onAmbiguousCreate={onAmbiguousCreate}
+            onAmbiguousCreate={
+              onAmbiguousCreate
+                ? async (submitted) => {
+                    setDraft(null);
+                    setSaving(false);
+                    await onAmbiguousCreate(submitted);
+                  }
+                : undefined
+            }
             onSaved={(transaction) => {
               setDraft(null);
               setSaving(false);

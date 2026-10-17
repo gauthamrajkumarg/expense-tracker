@@ -1,6 +1,6 @@
 "use client";
 import { TransactionForm } from "./transaction-form";
-import type { InterpretationDraft, Transaction } from "./types";
+import type { InterpretationDraft, NewTransaction, Transaction } from "./types";
 
 export function TransactionPreview({
   draft,
@@ -11,7 +11,7 @@ export function TransactionPreview({
   draft: InterpretationDraft;
   onSaved: (transaction: Transaction) => void;
   onPendingChange: (pending: boolean) => void;
-  onAmbiguousCreate?: () => Promise<void> | void;
+  onAmbiguousCreate?: (draft: NewTransaction) => Promise<void> | void;
 }) {
   const fields = [
     ["Amount", draft.amount],

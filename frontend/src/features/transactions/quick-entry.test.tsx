@@ -89,6 +89,63 @@ it("keeps manual entry usable while interpretation is pending and does not open 
   );
 });
 
+it("reviews the edited Quick Entry draft after an uncertain save and blocks reopening a create", async () => {
+  let creates = 0;
+  const reviewQueries: Record<string, string>[] = [];
+  installTransactions(async (request) => {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/interpret")) return Response.json(draft);
+    if (request.method === "POST") {
+      creates++;
+      throw new Error("response lost");
+    }
+    if (url.pathname === "/api/transactions" && url.searchParams.has("from")) {
+      reviewQueries.push(Object.fromEntries(url.searchParams));
+      return Response.json({ items: [transaction], nextCursor: null });
+    }
+  });
+  render(<TransactionWorkspace />);
+  await screen.findByRole("table");
+  const input = screen.getByRole("textbox", { name: "Quick Entry" });
+  await userEvent.type(input, "spent 12 THB");
+  await userEvent.click(screen.getByRole("button", { name: "Review entry" }));
+  const preview = await screen.findByRole("dialog", {
+    name: "Review Quick Entry",
+  });
+  await userEvent.selectOptions(
+    await within(preview).findByRole("combobox", { name: "Account" }),
+    "usd",
+  );
+  await userEvent.clear(within(preview).getByLabelText("Date"));
+  await userEvent.type(within(preview).getByLabelText("Date"), "2021-02-03");
+  await userEvent.click(
+    within(preview).getByRole("button", {
+      name: "Confirm and save transaction",
+    }),
+  );
+  const review = await screen.findByRole("region", {
+    name: "Review uncertain save",
+  });
+  await within(review).findByRole("list", { name: "Save review history" });
+  await waitFor(() =>
+    expect(
+      within(review).getByRole("heading", { name: "Review uncertain save" }),
+    ).toHaveFocus(),
+  );
+  expect(reviewQueries).toEqual([
+    { accountId: "usd", from: "2021-02-03", to: "2021-02-03", limit: "50" },
+  ]);
+  expect(review).toHaveTextContent("USD 12.5");
+  expect(input).toHaveValue("spent 12 THB");
+  expect(input).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Add transaction" }),
+  ).toBeDisabled();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.getByRole("button", { name: "Review entry" })).toBeDisabled();
+  expect(creates).toBe(1);
+});
+
 it("focuses Quick Entry with Alt+Q, prefills editable review, and creates exactly once only after explicit confirmation", async () => {
   let creates = 0;
   let savedBody: unknown;
