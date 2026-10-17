@@ -22,6 +22,8 @@ public sealed record CurrencyCode
 
     public string Value { get; }
 
+    public int MinorUnits => CurrencyMinorUnits.For(this);
+
     public static CurrencyCode Create(string value)
     {
         var trimmed = value?.Trim();
