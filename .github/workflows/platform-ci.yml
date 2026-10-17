@@ -120,6 +120,21 @@ jobs:
         env:
           AUTH_LIVE_TESTS: "1"
         run: dotnet test tests/ExpenseTracker.IntegrationTests --filter FullyQualifiedName~KeycloakAuthenticationTests
+      - name: Start transaction-capable Compose Mongo
+        run: docker compose --project-name expense-tracker-ci up --detach --wait mongodb
+      - name: Require live ledger Mongo contracts after Compose health
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          export LEDGER_MONGO_CONNECTION_STRING="mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb:27017/?authSource=admin&replicaSet=rs0&directConnection=true"
+          docker run --rm --network expense-tracker-ci_default \
+            --user "$(id -u):$(id -g)" --volume "$PWD:/workspace" --workdir /workspace/backend \
+            --env LEDGER_LIVE_TESTS=1 --env LEDGER_MONGO_CONNECTION_STRING \
+            --env DOTNET_CLI_HOME=/tmp --env NUGET_PACKAGES=/tmp/nuget \
+            mcr.microsoft.com/dotnet/sdk:10.0.401-noble \
+            dotnet test tests/ExpenseTracker.IntegrationTests --filter FullyQualifiedName~LedgerMongoIntegrationTests
       - name: Capture Compose status on failure
         if: failure()
         shell: bash

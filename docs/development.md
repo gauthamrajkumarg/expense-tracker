@@ -52,6 +52,29 @@ Use Node.js 24.21.0 and npm 11.20.0. Install with `npm --prefix frontend ci`, co
 
 The component foundation uses selective repository-owned shadcn/Radix primitives and semantic Tailwind tokens. Storybook and charts are deferred until product requirements justify them.
 
+## Ledger and browser verification
+
+The live product workspace is backed by the authenticated ledger, with manual transaction forms and review-required deterministic Quick Entry. See [architecture](architecture.md#financial-ledger-and-its-write-boundary) for owner boundaries and the single write path, and [Quick Entry](quick-entry.md) for supported grammar, unsupported behavior and privacy. Use a transaction-capable MongoDB replica set for API development; the documented Aspire/Compose setup initializes `rs0`. For an independently managed instance, initialize a replica set before writing ledger records. Live Mongo contract tests require `LEDGER_LIVE_TESTS=1` and a private `LEDGER_MONGO_CONNECTION_STRING` pointing to that replica set.
+
+Run browser verification from a clean checkout with real lockfile-installed dependencies:
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run test:e2e:install
+npm --prefix frontend run build
+npm --prefix frontend run test:e2e
+```
+
+Linux CI uses `npm --prefix frontend run test:e2e:install -- --with-deps` to install Chromium and its OS dependencies. `@playwright/test` is exact-pinned in the package/lockfile; its install command selects the matching Chromium revision. Vitest remains the unit/component suite. The production build packages scripts/styles/public assets, and Playwright owns a loopback standalone server on port 3100, waiting for dependency-independent liveness and stopping it on completion. No dev server, running Keycloak, MongoDB, Redis, private `.env` or public network is needed for the tests. Server settings are ephemeral test-only values; all browser auth/generated-client requests use deterministic synthetic fixtures. Unexpected feature requests and external browser requests fail the suite.
+
+The browser matrix covers widths 320, 390, 768, 1024, 1440 and 1920, cards/table and full/side sheets, long unbroken reference/merchant names, large decimal money, validation, filtering, navigation, add/edit/delete, editable Quick Entry confirmation and unsupported/manual fallback. Keyboard reflow uses 320×256 and 640×512 CSS viewports (1280×1024 at 400% and 200% equivalents), plus 200% root text scaling; these equivalents do not claim a physical-device or OS browser-zoom run. Tab/Shift+Tab, focus traps/return, Escape, reduced motion, visible targets and light/dark automated WCAG checks complement manual acceptance.
+
+Fixtures contain only synthetic identities/financial data and no credentials or bearer cookies. Never run this tracing configuration against real user sessions. Screenshots and traces are retained only for failed tests, videos/retries are disabled, one worker and a 30-second per-test deadline limit capture, and execution stops after 12 failures. CI uploads only the failed browser step's `frontend/test-results/` with three-day retention. Local generated results/reports are ignored. Successful tests leave no traces/screenshots. Playwright does not establish full WCAG conformance; screen-reader and physical-device checks remain manual acceptance.
+
+Production dependency audits run in frontend CI (`npm --prefix frontend audit --omit=dev --audit-level=high`). Run both full and omit-dev audits locally. Next.js and its matching ESLint configuration are pinned at 16.3.8; the lockfile resolves patched sharp 0.35.5 and source-map-js 1.2.2. The remaining full-audit advisories are dev-only: braces through the Next ESLint fast-glob/micromatch chain ([advisory](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)) and sprintf-js through the Redis-script test interpreter fengari ([advisory](https://github.com/advisories/GHSA-hp3w-g68c-fv3c)). Their current latest releases remain affected; npm proposes a breaking Next ESLint downgrade or reports no fix. Do not force a downgrade, suppress the findings or supply untrusted glob/format strings to those test tools. Recheck compatible upstream patches.
+
+On phone/tablet layouts no taller than 30rem, bottom navigation follows the content in normal flow so enlarged text cannot cover focused controls. Taller viewports retain fixed bottom navigation and reserve scroll padding so keyboard-focused controls are not obscured by it. Reduced motion disables button transitions as well as smooth scrolling.
+
 ## Generated API contract
 
 ASP.NET Core OpenAPI is the authoritative HTTP contract. The API project describes the endpoints and responses; the generator creates temporary OpenAPI JSON and commits only `frontend/src/lib/api/generated/schema.d.ts`. This TypeScript file is generator-owned: review its diff, but never hand-edit it. An ordinary `dotnet build` does not run contract generation or write into the frontend source tree.
@@ -110,6 +133,8 @@ npm --prefix frontend run lint
 npm --prefix frontend run typecheck
 npm --prefix frontend test -- --run
 npm --prefix frontend run build
+npm --prefix frontend run test:e2e:install
+npm --prefix frontend run test:e2e
 python -m unittest discover tests/platform -v
 docker compose --env-file .env.example config --quiet
 ```

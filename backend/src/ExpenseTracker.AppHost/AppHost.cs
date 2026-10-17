@@ -7,7 +7,11 @@ var mongoUser = builder.AddParameter("mongodb-username", secret: true);
 var mongoPassword = builder.AddParameter("mongodb-password", secret: true);
 
 var mongodb = builder.AddMongoDB("mongodb", userName: mongoUser, password: mongoPassword)
-    .WithDataVolume("mongodb-data");
+    .WithImageTag("8.2.12")
+    .WithDataVolume("mongodb-data")
+    .WithBindMount("../../../deploy/mongodb/ledger-entrypoint.sh", "/ledger-entrypoint.sh", isReadOnly: true)
+    .WithEntrypoint("/bin/sh")
+    .WithArgs("/ledger-entrypoint.sh");
 var database = mongodb.AddDatabase("expense-tracker-db", "expense_tracker");
 
 var keycloakDbUser = builder.AddParameter("keycloak-db-username", "keycloak");
@@ -53,7 +57,7 @@ var api = builder.AddProject<Projects.ExpenseTracker_Api>("api")
     .WithEnvironment("OTEL_SERVICE_NAME", "expense-tracker-api")
     .WithHttpEndpoint(port: 5000, name: "http")
     .WithReferenceRelationship(database.Resource)
-    .WithEnvironment("MongoDb__ConnectionString", database.Resource.ConnectionStringExpression)
+    .WithEnvironment("MongoDb__ConnectionString", ReferenceExpression.Create($"{database.Resource.ConnectionStringExpression}&replicaSet=rs0&directConnection=true"))
     .WithEnvironment("MongoDb__DatabaseName", database.Resource.DatabaseName)
     .WithReferenceRelationship(keycloak.Resource)
     .WithEnvironment("Authentication__Issuer", publicIssuer)

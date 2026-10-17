@@ -75,6 +75,13 @@ public sealed class AppHostContractTests
             mount.Source == "mongodb-data" &&
             mount.Target == "/data/db" &&
             !mount.IsReadOnly);
+        Assert.Equal("/bin/sh", mongo.Entrypoint);
+        var arguments = new List<object>();
+        foreach (var callback in mongo.Annotations.OfType<CommandLineArgsCallbackAnnotation>())
+            await callback.Callback(new CommandLineArgsCallbackContext(arguments, mongo, CancellationToken.None));
+        Assert.Equal(new object[] { "/ledger-entrypoint.sh" }, arguments);
+        Assert.Contains(mongo.Annotations.OfType<ContainerMountAnnotation>(), mount =>
+            mount.Target == "/ledger-entrypoint.sh" && mount.IsReadOnly);
     }
 
     [Fact]

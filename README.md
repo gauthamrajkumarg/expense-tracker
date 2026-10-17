@@ -2,6 +2,25 @@
 
 A privacy-first cross-border personal-finance application for freelancers and remote workers.
 
+## Financial ledger
+
+After sign-in, set a display name and home currency and create your first bank or cash account. The product workspace supports accounts, categories and account-linked income/expense transactions with filters, editable forms, version conflicts and confirmed deletion. Money travels as invariant decimal strings and retains its account currency; home currency is a preference, not an exchange-rate conversion or combined total.
+
+Quick Entry prepares an editable draft with visible source/confidence labels. Nothing is saved until explicit confirmation through the ordinary transaction create endpoint. Its conservative deterministic grammar, unsupported cases and privacy limits are documented in [Quick Entry](docs/quick-entry.md). Manual Add transaction remains available. No hosted AI, training dataset or local model runtime is required.
+
+Ledger writes require a transaction-capable MongoDB replica set; Aspire and Compose initialize the local single-node `rs0`. A standalone MongoDB server is insufficient. Ownership uses authenticated `(issuer, subject)`, never email or a resource ID alone. See [architecture](docs/architecture.md) and [development](docs/development.md) for boundaries and verification.
+
+The production browser gate uses synthetic fixtures without live identity or financial services:
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run test:e2e:install
+npm --prefix frontend run build
+npm --prefix frontend run test:e2e
+```
+
+It exercises 320, 390, 768, 1024, 1440 and 1920 CSS-pixel layouts, keyboard/reflow and accessible preview/confirmation. CI retains bounded synthetic traces/screenshots only on failure.
+
 ## Authentication foundation
 
 The application includes Keycloak authentication for the Next.js BFF and Expo mobile client, PostgreSQL identity persistence, encrypted Redis browser sessions, ASP.NET Core JWT validation and global logout. Aspire is the primary development entry point; Docker Compose is the portable fallback. The [authentication operating guide](docs/runbooks/authentication.md) covers private settings, login, revocation, readiness and exact automated/manual acceptance limits.

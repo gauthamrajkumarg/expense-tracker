@@ -16,6 +16,7 @@ builder.AddServiceDefaults();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddAccountSessionRateLimiting();
+builder.Services.AddTransactionInterpretation();
 // Dedicated transport: no redirects, retries, credential logging or cached readiness.
 builder.Services.AddSingleton(services => new AuthenticationReadinessHealthCheck(
     new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
@@ -27,9 +28,23 @@ builder.Services.AddHealthChecks()
         failureStatus: HealthStatus.Unhealthy,
         timeout: TimeSpan.FromSeconds(5));
 builder.Services.AddOpenApi();
+builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 
+app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/profile")
+    || context.Request.Path.StartsWithSegments("/api/accounts")
+    || context.Request.Path.StartsWithSegments("/api/categories")
+    || context.Request.Path.StartsWithSegments("/api/transactions"), profile =>
+{
+    profile.UseExceptionHandler(new ExceptionHandlerOptions
+    {
+        StatusCodeSelector = error => error is BadHttpRequestException requestError
+            ? requestError.StatusCode : StatusCodes.Status500InternalServerError
+    });
+    profile.UseStatusCodePages(async status =>
+        await Results.Problem(statusCode: status.HttpContext.Response.StatusCode).ExecuteAsync(status.HttpContext));
+});
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -41,6 +56,11 @@ if (app.Environment.IsDevelopment())
 
 app.MapDefaultEndpoints();
 app.MapAccountSessionEndpoints();
+app.MapUserProfileEndpoints();
+app.MapFinancialAccountEndpoints();
+app.MapCategoryEndpoints();
+app.MapTransactionEndpoints();
+app.MapTransactionInterpretEndpoints();
 app.MapGet("/api/status", () => TypedResults.Ok(new ApiStatusResponse("ExpenseTracker.Api", "running")))
     .WithName("GetApiStatus")
     .Produces<ApiStatusResponse>(StatusCodes.Status200OK, "application/json");

@@ -1,4 +1,4 @@
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { copyFile, cp, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -7,6 +7,7 @@ const frontendDirectory = resolve(scriptDirectory, "..");
 
 export async function packageStandalone(
   standaloneDirectory = resolve(frontendDirectory, ".next", "standalone"),
+  assetDirectory = frontendDirectory,
 ) {
   const packagePath = resolve(standaloneDirectory, "package.json");
   const serverPath = resolve(standaloneDirectory, "server.js");
@@ -24,6 +25,19 @@ export async function packageStandalone(
     resolve(frontendDirectory, "server-config.mjs"),
     resolve(standaloneDirectory, "server-config.mjs"),
   );
+  // Next's standalone output excludes browser assets by default. Include them
+  // so the documented start command serves the same product as the image.
+  for (const relative of [".next/static", "public"]) {
+    const source = resolve(assetDirectory, relative);
+    const exists = await stat(source).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (exists)
+      await cp(source, resolve(standaloneDirectory, relative), {
+        recursive: true,
+      });
+  }
   packageJson.scripts ??= {};
   packageJson.scripts.start = "node standalone-bootstrap.mjs";
   await writeFile(packagePath, `${JSON.stringify(packageJson, null, 2)}\n`);

@@ -1,6 +1,12 @@
 using System.Security.Cryptography;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Api.Authentication;
+using ExpenseTracker.Application.Profiles;
+using ExpenseTracker.Application.Accounts;
+using ExpenseTracker.Application.Categories;
+using ExpenseTracker.Application.Ledger;
+using ExpenseTracker.Application.Transactions;
+using ExpenseTracker.Testing;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -59,6 +65,18 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         });
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<IUserProfileRepository>();
+            services.AddSingleton<IUserProfileRepository>(new InMemoryUserProfileRepository());
+            services.RemoveAll<IFinancialAccountRepository>();
+            services.AddSingleton<IFinancialAccountRepository>(new InMemoryFinancialAccountRepository());
+            services.RemoveAll<ICategoryRepository>();
+            services.AddSingleton<ICategoryRepository>(new InMemoryCategoryRepository());
+            services.RemoveAll<ILedgerWriteCoordinator>();
+            services.AddSingleton<ILedgerWriteCoordinator, InMemoryLedgerWriteCoordinator>();
+            services.RemoveAll<ITransactionRepository>();
+            services.AddSingleton<ITransactionRepository, InMemoryTransactionRepository>();
+            services.RemoveAll<ICategoryUsage>();
+            services.AddSingleton<ICategoryUsage>(provider => provider.GetRequiredService<ITransactionRepository>());
             services.RemoveAll<IDataStoreReadiness>();
             services.AddSingleton<IDataStoreReadiness>(new TestReadiness(readiness));
             services.RemoveAll<AuthenticationReadinessHealthCheck>();
