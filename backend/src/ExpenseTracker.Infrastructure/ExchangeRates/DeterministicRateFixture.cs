@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ExpenseTracker.Application.ExchangeRates;
 using ExpenseTracker.Domain.Common;
 
@@ -51,7 +52,10 @@ public sealed class DeterministicRateFixture
             DateTimeOffset? effectiveAt = null;
             if (item.EffectiveAt is not null)
             {
-                if (!DateTimeOffset.TryParse(item.EffectiveAt, CultureInfo.InvariantCulture,
+                if (item.EffectiveAt.Length > 40 || !Regex.IsMatch(item.EffectiveAt,
+                        @"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})\z",
+                        RegexOptions.CultureInvariant) ||
+                    !DateTimeOffset.TryParse(item.EffectiveAt, CultureInfo.InvariantCulture,
                         DateTimeStyles.RoundtripKind, out var parsed))
                     throw new DomainValidationException("fixture", "Historical rate fixture timestamp is invalid.");
                 effectiveAt = parsed;

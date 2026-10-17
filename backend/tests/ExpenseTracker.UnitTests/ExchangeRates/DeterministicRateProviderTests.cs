@@ -117,6 +117,25 @@ public sealed class DeterministicRateProviderTests
         Assert.Throws<DomainValidationException>(() => Provider(duplicate));
     }
 
+    [Theory]
+    [InlineData("2026-10-16T18:00:00")]
+    [InlineData("2026-10-16")]
+    [InlineData("2026-10-16T18:00:00+07")]
+    public void Fixture_timestamp_without_explicit_timezone_is_rejected_at_startup(string timestamp)
+    {
+        var json = $$"""{"dataSetVersion":"v1","rates":[{"sourceCurrency":"USD","targetCurrency":"THB","effectiveDate":"2026-10-16","status":"available","rate":"35.25","effectiveAt":"{{timestamp}}"}]}""";
+        Assert.Throws<DomainValidationException>(() => Provider(json));
+    }
+
+    [Fact]
+    public async Task Fixture_timestamp_with_numeric_offset_is_preserved()
+    {
+        var provider = Provider("""{"dataSetVersion":"v1","rates":[{"sourceCurrency":"USD","targetCurrency":"THB","effectiveDate":"2026-10-16","status":"available","rate":"35.25","effectiveAt":"2026-10-16T18:00:00+07:00"}]}""");
+        var result = await provider.GetAsync(new("USD", "THB", Friday), default);
+        Assert.Equal(new DateTimeOffset(2026, 10, 16, 18, 0, 0, TimeSpan.FromHours(7)), result.EffectiveAt);
+        Assert.Equal(TimeSpan.FromHours(7), result.EffectiveAt?.Offset);
+    }
+
     [Fact]
     public async Task Cancellation_is_honored_before_lookup()
     {
