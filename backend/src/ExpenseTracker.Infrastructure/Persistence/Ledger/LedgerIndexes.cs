@@ -24,6 +24,13 @@ public sealed class LedgerIndexes(IMongoDatabase database)
             await database.GetCollection<TransactionDocument>("transactions").Indexes.CreateManyAsync(TransactionIndexes(), cancellationToken);
             await database.GetCollection<TransactionCreateReceiptDocument>("transactionCreateReceipts").Indexes.CreateOneAsync(ReceiptIndex(), cancellationToken: cancellationToken);
             await database.GetCollection<ExchangeRateCacheDocument>("exchangeRateCache").Indexes.CreateOneAsync(ExchangeRateIndex(), cancellationToken: cancellationToken);
+            await database.GetCollection<TransactionNormalizationDocument>("transactionNormalizations").Indexes.CreateManyAsync(NormalizationIndexes(), cancellationToken);
+            await database.GetCollection<NormalizationOperationDocument>("normalizationOperations").Indexes.CreateOneAsync(new CreateIndexModel<NormalizationOperationDocument>(
+                Builders<NormalizationOperationDocument>.IndexKeys.Ascending("owner.issuer").Ascending("owner.subject").Ascending(x => x.OperationId),
+                new CreateIndexOptions { Name = "normalization_owner_operation", Unique = true, Collation = Collation.Simple }), cancellationToken: cancellationToken);
+            await database.GetCollection<NormalizationContinuationDocument>("normalizationContinuations").Indexes.CreateOneAsync(new CreateIndexModel<NormalizationContinuationDocument>(
+                Builders<NormalizationContinuationDocument>.IndexKeys.Ascending("owner.issuer").Ascending("owner.subject").Ascending(x => x.OperationId).Ascending(x => x.Position),
+                new CreateIndexOptions { Name = "normalization_owner_operation_position", Unique = true, Collation = Collation.Simple }), cancellationToken: cancellationToken);
             foreach (var category in SystemCategories.All)
             {
                 var document = CategoryDocument.FromDomain(category);
@@ -94,6 +101,18 @@ public sealed class LedgerIndexes(IMongoDatabase database)
         Builders<ExchangeRateCacheDocument>.IndexKeys.Ascending(x => x.Provider).Ascending(x => x.DataSetVersion)
             .Ascending(x => x.SourceCurrency).Ascending(x => x.TargetCurrency).Ascending(x => x.EffectiveDate),
         new CreateIndexOptions { Name = "exchange_rate_provider_version_pair_date", Unique = true, Collation = Collation.Simple });
+
+    internal static CreateIndexModel<TransactionNormalizationDocument>[] NormalizationIndexes()
+    {
+        var keys = Builders<TransactionNormalizationDocument>.IndexKeys.Ascending("owner.issuer").Ascending("owner.subject");
+        return
+        [
+            new(keys.Ascending(x => x.OperationId).Ascending(x => x.TransactionId).Ascending(x => x.TransactionVersion).Ascending(x => x.TargetCurrency),
+                new CreateIndexOptions { Name = "normalization_owner_operation_transaction_version_target", Unique = true, Collation = Collation.Simple }),
+            new(keys.Ascending(x => x.TransactionId).Ascending(x => x.TransactionVersion).Descending(x => x.CreatedAt).Descending(x => x.Id),
+                new CreateIndexOptions { Name = "normalization_owner_transaction_version_current", Collation = Collation.Simple })
+        ];
+    }
 
     internal static CreateIndexModel<TransactionDocument>[] TransactionIndexes()
     {

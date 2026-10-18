@@ -67,6 +67,8 @@ public static class DependencyInjection
         services.AddScoped<FinancialAccountService>();
         services.AddScoped<CategoryService>();
         services.AddScoped<TransactionService>();
+        services.AddScoped<ITransactionNormalizationRepository, MongoTransactionNormalizationRepository>();
+        services.AddScoped<TransactionNormalizationService>();
         services.AddScoped<TransactionQueries>();
         services.AddScoped<LedgerSummaryQueries>();
 
@@ -149,4 +151,3 @@ public static class DependencyInjection
         }
     }
 }
-
