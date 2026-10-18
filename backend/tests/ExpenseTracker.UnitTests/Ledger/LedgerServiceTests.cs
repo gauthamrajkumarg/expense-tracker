@@ -72,7 +72,7 @@ public sealed class LedgerServiceTests
         var accountService = new FinancialAccountService(accounts, new FixedClock(), writes);
         var categoryService = new CategoryService(categories, new ReferencedCategoryUsage(Owner), new FixedClock(), writes);
         var transactions = new InMemoryTransactionRepository(accounts, categories);
-        var transactionService = new TransactionService(transactions, accounts, categories, writes, new FixedClock());
+        var transactionService = new TransactionService(transactions, accounts, categories, writes, new FixedClock(), new UnavailableNormalizationAccess());
         var account = await accountService.CreateAsync(Owner, new("Wallet", "cash", "USD", "79228162514264337593543950335"), default);
         var category = await categoryService.CreateAsync(Owner, new("Salary", "income"), default);
         await transactionService.CreateAsync(Owner, new(Guid.NewGuid(), account.Id, category.Id, "income", "1", new DateOnly(2026, 10, 13)), default);

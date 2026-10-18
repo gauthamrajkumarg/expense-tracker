@@ -23,6 +23,7 @@ if (DeterministicRateSettings.IsAllowed(builder.Environment.EnvironmentName))
 builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddAccountSessionRateLimiting();
 builder.Services.AddTransactionInterpretation();
+builder.Services.AddTransactionNormalizationRateLimiting();
 // Dedicated transport: no redirects, retries, credential logging or cached readiness.
 builder.Services.AddSingleton(services => new AuthenticationReadinessHealthCheck(
     new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })

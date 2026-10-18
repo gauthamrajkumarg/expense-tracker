@@ -68,6 +68,7 @@ public static class Extensions
             .WithMetrics(metrics =>
             {
                 metrics.AddMeter("ExpenseTracker.Authentication");
+                metrics.AddMeter("ExpenseTracker.Normalization");
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()
@@ -85,6 +86,7 @@ public static class Extensions
             .WithTracing(tracing =>
             {
                 tracing.AddSource(builder.Environment.ApplicationName)
+                    .AddSource("ExpenseTracker.Normalization")
                     .AddAspNetCoreInstrumentation(options =>
                         options.Filter = context =>
                             !context.Request.Path.StartsWithSegments(HealthPath)

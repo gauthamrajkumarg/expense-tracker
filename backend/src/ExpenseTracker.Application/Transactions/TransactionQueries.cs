@@ -8,8 +8,18 @@ public sealed record TransactionFilter(Guid? AccountId = null, Guid? CategoryId 
     string? Currency = null, DateOnly? From = null, DateOnly? To = null, string? Query = null, string? NormalizedMerchant = null);
 public sealed record TransactionPage(IReadOnlyList<FinancialTransaction> Items, string? NextCursor);
 
-public sealed class TransactionQueries(ITransactionRepository repository)
+public sealed class TransactionQueries(ITransactionRepository repository, ITransactionNormalizationAccess normalization)
 {
+    public async Task<TransactionNormalizationView?> GetNormalizationAsync(UserIdentity owner, FinancialTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var view = await normalization.GetCurrentAsync(owner, transaction.Id, cancellationToken);
+            return view?.Snapshot.TransactionVersion == transaction.Version ? view : null;
+        }
+        catch (Exception) { return null; }
+    }
     public async Task<TransactionPage> ListAsync(UserIdentity owner, TransactionFilter filter, TransactionCursor? cursor,
         int limit, CancellationToken cancellationToken)
     {

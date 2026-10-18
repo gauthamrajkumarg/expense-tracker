@@ -69,6 +69,7 @@ public static class DependencyInjection
         services.AddScoped<TransactionService>();
         services.AddScoped<ITransactionNormalizationRepository, MongoTransactionNormalizationRepository>();
         services.AddScoped<TransactionNormalizationService>();
+        services.AddScoped<ITransactionNormalizationAccess>(provider => provider.GetRequiredService<TransactionNormalizationService>());
         services.AddScoped<TransactionQueries>();
         services.AddScoped<LedgerSummaryQueries>();
 

@@ -11,6 +11,7 @@ namespace ExpenseTracker.Application.Transactions;
 
 public sealed class TransactionNormalizationService(ITransactionRepository transactions, IUserProfileRepository profiles,
     ITransactionNormalizationRepository snapshots, IHistoricalExchangeRateProvider provider, IExchangeRateCache cache, TimeProvider time)
+    : ITransactionNormalizationAccess
 {
     public const string TelemetryName = "ExpenseTracker.Normalization";
 
@@ -19,6 +20,17 @@ public sealed class TransactionNormalizationService(ITransactionRepository trans
         ValidateOperation(operationId); cancellationToken.ThrowIfCancellationRequested();
         if (transactionId == Guid.Empty) throw new DomainValidationException("transactionId", "Choose a transaction.");
         var transaction = await transactions.FindAsync(owner, transactionId, cancellationToken) ?? throw new LedgerNotFoundException();
+        var operation = await Operation(owner, operationId, cancellationToken);
+        return await Normalize(owner, transaction, operation, cancellationToken);
+    }
+
+    public async Task<TransactionNormalizationSnapshot?> NormalizeVersionAsync(UserIdentity owner, Guid transactionId,
+        long expectedVersion, Guid operationId, CancellationToken cancellationToken)
+    {
+        ValidateOperation(operationId); cancellationToken.ThrowIfCancellationRequested();
+        if (transactionId == Guid.Empty) throw new DomainValidationException("transactionId", "Choose a transaction.");
+        var transaction = await transactions.FindAsync(owner, transactionId, cancellationToken);
+        if (transaction is null || transaction.Version != expectedVersion) return null;
         var operation = await Operation(owner, operationId, cancellationToken);
         return await Normalize(owner, transaction, operation, cancellationToken);
     }

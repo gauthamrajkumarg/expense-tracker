@@ -6,6 +6,8 @@ using ExpenseTracker.Application.Accounts;
 using ExpenseTracker.Application.Categories;
 using ExpenseTracker.Application.Ledger;
 using ExpenseTracker.Application.Transactions;
+using ExpenseTracker.Application.ExchangeRates;
+using ExpenseTracker.Infrastructure;
 using ExpenseTracker.Testing;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -32,12 +34,15 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
 
     private readonly Func<CancellationToken, Task<bool>> readiness;
     private readonly IReadOnlyDictionary<string, string?> configuration;
+    private readonly string? rateFixture;
 
     public TestApiFactory(
         Func<CancellationToken, Task<bool>>? readiness = null,
-        IReadOnlyDictionary<string, string?>? configuration = null)
+        IReadOnlyDictionary<string, string?>? configuration = null,
+        string? rateFixture = null)
     {
         this.readiness = readiness ?? (_ => Task.FromResult(true));
+        this.rateFixture = rateFixture;
         this.configuration = configuration ?? new Dictionary<string, string?>
         {
             ["MongoDb:ConnectionString"] = "mongodb://localhost:27017",
@@ -75,6 +80,11 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<ILedgerWriteCoordinator, InMemoryLedgerWriteCoordinator>();
             services.RemoveAll<ITransactionRepository>();
             services.AddSingleton<ITransactionRepository, InMemoryTransactionRepository>();
+            services.RemoveAll<ITransactionNormalizationRepository>();
+            services.AddSingleton<ITransactionNormalizationRepository, InMemoryTransactionNormalizationRepository>();
+            services.RemoveAll<IExchangeRateCache>();
+            services.AddSingleton<IExchangeRateCache, TestRateCache>();
+            if (rateFixture is not null) services.AddDeterministicHistoricalRates(rateFixture);
             services.RemoveAll<ICategoryUsage>();
             services.AddSingleton<ICategoryUsage>(provider => provider.GetRequiredService<ITransactionRepository>());
             services.RemoveAll<IDataStoreReadiness>();
@@ -110,6 +120,20 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
     private sealed class TestReadiness(Func<CancellationToken, Task<bool>> check) : IDataStoreReadiness
     {
         public Task<bool> CheckAsync(CancellationToken cancellationToken) => check(cancellationToken);
+    }
+
+    private sealed class TestRateCache : IExchangeRateCache
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<HistoricalRateCacheKey, HistoricalRateCacheEntry> entries = new();
+        public Task<HistoricalRateCacheEntry?> FindAsync(HistoricalRateCacheKey key, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(entries.GetValueOrDefault(key));
+        }
+        public Task StoreAsync(HistoricalRateCacheEntry entry, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested(); entries[entry.Key] = entry; return Task.CompletedTask;
+        }
     }
 
     internal sealed class ReadinessHandler : HttpMessageHandler

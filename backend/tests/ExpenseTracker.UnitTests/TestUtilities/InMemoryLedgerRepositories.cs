@@ -10,6 +10,17 @@ using ExpenseTracker.Domain.Transactions;
 
 namespace ExpenseTracker.Testing;
 
+internal sealed class UnavailableNormalizationAccess : ITransactionNormalizationAccess
+{
+    public Task<TransactionNormalizationSnapshot> NormalizeAsync(UserIdentity owner, Guid transactionId, Guid operationId, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("Normalization is intentionally unavailable in this ledger-only fixture.");
+    public Task<TransactionNormalizationView?> GetCurrentAsync(UserIdentity owner, Guid transactionId, CancellationToken cancellationToken) =>
+        Task.FromResult<TransactionNormalizationView?>(null);
+    public Task<TransactionNormalizationSnapshot?> NormalizeVersionAsync(UserIdentity owner, Guid transactionId,
+        long expectedVersion, Guid operationId, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("Normalization is intentionally unavailable in this ledger-only fixture.");
+}
+
 internal sealed class InMemoryLedgerWriteCoordinator : ILedgerWriteCoordinator
 {
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -215,9 +226,11 @@ internal sealed class InMemoryTransactionNormalizationRepository(ITransactionRep
     public Dictionary<(UserIdentity Owner, Guid Operation), NormalizationOperation> Operations { get; } = [];
     private readonly Dictionary<(UserIdentity Owner, Guid Operation, string Token), NormalizationContinuation> continuations = [];
     public Func<Task>? AfterAppend { get; set; }
+    public Func<TransactionNormalizationSnapshot, Task>? BeforeAppend { get; set; }
     public async Task<TransactionNormalizationSnapshot?> AppendIfCurrentAsync(UserIdentity owner, TransactionNormalizationSnapshot snapshot, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (BeforeAppend is not null) await BeforeAppend(snapshot);
         if (snapshot.OwnerKey != OwnerKey.Create(owner.Issuer, owner.Subject)) throw new InvalidOperationException();
         if ((await transactions.FindAsync(owner, snapshot.TransactionId, ct))?.Version != snapshot.TransactionVersion) return null;
         var replay = await FindReplayAsync(owner, snapshot.OperationId, snapshot.TransactionId, snapshot.TransactionVersion, snapshot.TargetCurrency, ct);

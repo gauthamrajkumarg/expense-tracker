@@ -11,6 +11,7 @@ export const transaction: components["schemas"]["TransactionResponse"] = {
   occurredOn: "2026-10-11",
   note: "Lunch with a very long descriptive note",
   merchant: null,
+  normalization: null,
   createdAt: "2026-10-11T00:00:00Z",
   updatedAt: "2026-10-11T00:00:00Z",
   version: 1,

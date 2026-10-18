@@ -42,6 +42,7 @@ const transaction: Schemas["TransactionResponse"] = {
   occurredOn: "2026-10-11",
   note: longNote,
   merchant: "Synthetic Cafe",
+  normalization: null,
   createdAt: stamp,
   updatedAt: stamp,
   version: 1,

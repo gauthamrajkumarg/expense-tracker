@@ -1,5 +1,14 @@
 using ExpenseTracker.Domain.Common;
+using ExpenseTracker.Application.Identity;
 namespace ExpenseTracker.Application.Transactions;
+
+public interface ITransactionNormalizationAccess
+{
+    Task<TransactionNormalizationSnapshot> NormalizeAsync(UserIdentity owner, Guid transactionId, Guid operationId, CancellationToken cancellationToken);
+    Task<TransactionNormalizationSnapshot?> NormalizeVersionAsync(UserIdentity owner, Guid transactionId,
+        long expectedVersion, Guid operationId, CancellationToken cancellationToken);
+    Task<TransactionNormalizationView?> GetCurrentAsync(UserIdentity owner, Guid transactionId, CancellationToken cancellationToken);
+}
 
 public sealed record TransactionNormalizationSnapshot(Guid Id, OwnerKey OwnerKey, Guid OperationId,
     Guid TransactionId, long TransactionVersion, string OriginalAmount, string SourceCurrency,

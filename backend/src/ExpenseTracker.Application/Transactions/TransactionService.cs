@@ -18,7 +18,7 @@ public sealed record UpdateTransactionCommand(Guid AccountId, Guid CategoryId, s
     DateOnly OccurredOn, long Version, string? Note = null, string? Currency = null, string? Merchant = null);
 
 public sealed class TransactionService(ITransactionRepository repository, IFinancialAccountRepository accounts,
-    ICategoryRepository categories, ILedgerWriteCoordinator writes, TimeProvider timeProvider)
+    ICategoryRepository categories, ILedgerWriteCoordinator writes, TimeProvider timeProvider, ITransactionNormalizationAccess normalization)
 {
     public async Task<FinancialTransaction> GetAsync(UserIdentity owner, Guid id, CancellationToken cancellationToken) =>
         await repository.FindAsync(owner, id, cancellationToken) ?? throw new LedgerNotFoundException();
@@ -40,9 +40,10 @@ public sealed class TransactionService(ITransactionRepository repository, IFinan
             command.Currency,
             command.Merchant
         })));
+        FinancialTransaction transaction;
         try
         {
-            return await writes.ExecuteAsync(async ct =>
+            transaction = await writes.ExecuteAsync(async ct =>
             {
                 var existing = await repository.FindCreateReceiptAsync(owner, command.OperationId, ct);
                 if (existing is not null) return Replay(existing, fingerprint);
@@ -61,17 +62,20 @@ public sealed class TransactionService(ITransactionRepository repository, IFinan
             // unknown commit outcomes must be reconciled with an independent committed read.
             // If there is no receipt, propagate the failure: never attempt a second unkeyed write.
             var existing = await repository.FindCreateReceiptAsync(owner, command.OperationId, cancellationToken);
-            if (existing is not null) return Replay(existing, fingerprint);
-            throw;
+            if (existing is null) throw;
+            transaction = Replay(existing, fingerprint);
         }
+        await NormalizeBestEffort(owner, transaction.Id, transaction.Version, command.OperationId, cancellationToken);
+        return transaction;
     }
 
     private static FinancialTransaction Replay(TransactionCreateReceipt receipt, string fingerprint) =>
         receipt.Fingerprint == fingerprint ? receipt.Transaction :
             throw new LedgerConflictException("The operation UUID was already used with a different transaction request.");
 
-    public Task<FinancialTransaction> UpdateAsync(UserIdentity owner, Guid id, UpdateTransactionCommand command, CancellationToken cancellationToken) =>
-        writes.ExecuteAsync(async ct =>
+    public async Task<FinancialTransaction> UpdateAsync(UserIdentity owner, Guid id, UpdateTransactionCommand command, CancellationToken cancellationToken)
+    {
+        var updated = await writes.ExecuteAsync(async ct =>
         {
             var current = await GetAsync(owner, id, ct);
             ResourceName.RequireVersion(command.Version, current.Version);
@@ -83,6 +87,15 @@ public sealed class TransactionService(ITransactionRepository repository, IFinan
                 category.IsArchived && category.Id == current.CategoryId, ct)) throw Changed();
             return updated;
         }, cancellationToken);
+        await NormalizeBestEffort(owner, updated.Id, updated.Version, Guid.NewGuid(), cancellationToken);
+        return updated;
+    }
+
+    private async Task NormalizeBestEffort(UserIdentity owner, Guid id, long version, Guid operationId, CancellationToken cancellationToken)
+    {
+        try { await normalization.NormalizeVersionAsync(owner, id, version, operationId, cancellationToken); }
+        catch (Exception) { /* Normalization is separate from the committed original write. */ }
+    }
 
     public Task<FinancialTransaction> DeleteAsync(UserIdentity owner, Guid id, long version, CancellationToken cancellationToken) =>
         writes.ExecuteAsync(async ct =>
