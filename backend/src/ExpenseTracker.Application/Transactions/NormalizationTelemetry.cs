@@ -32,3 +32,21 @@ internal sealed class NormalizationTelemetry : IDisposable
         activity?.Dispose();
     }
 }
+
+// Covers failures before the normalization activity starts, including source and operation reads.
+// The boundary and outcome are fixed classifications; never attach exception or ledger content.
+internal static class NormalizationBoundaryTelemetry
+{
+    private static readonly Meter Meter = new(TransactionNormalizationService.TelemetryName);
+    private static readonly Counter<long> Failures = Meter.CreateCounter<long>("normalization.boundary.failures");
+
+    internal static void Record(string boundary, string outcome)
+    {
+        TagList tags = new()
+        {
+            { "boundary", boundary == "read" ? "read" : "write" },
+            { "outcome", outcome == "canceled" ? "canceled" : "failed" }
+        };
+        Failures.Add(1, tags);
+    }
+}

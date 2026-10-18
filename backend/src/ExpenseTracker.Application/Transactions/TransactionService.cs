@@ -94,7 +94,15 @@ public sealed class TransactionService(ITransactionRepository repository, IFinan
     private async Task NormalizeBestEffort(UserIdentity owner, Guid id, long version, Guid operationId, CancellationToken cancellationToken)
     {
         try { await normalization.NormalizeVersionAsync(owner, id, version, operationId, cancellationToken); }
-        catch (Exception) { /* Normalization is separate from the committed original write. */ }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            NormalizationBoundaryTelemetry.Record("write", "canceled");
+        }
+        catch (Exception)
+        {
+            // The original is already committed. Report only a bounded classification.
+            NormalizationBoundaryTelemetry.Record("write", "failed");
+        }
     }
 
     public Task<FinancialTransaction> DeleteAsync(UserIdentity owner, Guid id, long version, CancellationToken cancellationToken) =>

@@ -18,7 +18,12 @@ public sealed class TransactionQueries(ITransactionRepository repository, ITrans
             var view = await normalization.GetCurrentAsync(owner, transaction.Id, cancellationToken);
             return view?.Snapshot.TransactionVersion == transaction.Version ? view : null;
         }
-        catch (Exception) { return null; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            NormalizationBoundaryTelemetry.Record("read", "failed");
+            return null;
+        }
     }
     public async Task<TransactionPage> ListAsync(UserIdentity owner, TransactionFilter filter, TransactionCursor? cursor,
         int limit, CancellationToken cancellationToken)
