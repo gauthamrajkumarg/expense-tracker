@@ -15,6 +15,7 @@ builder.Configuration
 
 builder.AddServiceDefaults();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
+builder.Services.AddLocalDemoData(builder.Configuration, builder.Environment.EnvironmentName);
 if (DeterministicRateSettings.IsAllowed(builder.Environment.EnvironmentName))
 {
     builder.Services.AddDeterministicHistoricalRates(File.ReadAllText(

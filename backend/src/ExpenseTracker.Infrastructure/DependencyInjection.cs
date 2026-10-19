@@ -1,3 +1,4 @@
+using ExpenseTracker.Application.DemoData;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Application.Accounts;
 using ExpenseTracker.Application.Categories;
@@ -55,6 +56,7 @@ public static class DependencyInjection
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
         services.AddSingleton<IUserProfileRepository, MongoUserProfileRepository>();
         services.AddScoped<UserProfileService>();
+        services.AddSingleton<IDemoDataSeeder, DisabledDemoDataSeeder>();
         services.AddSingleton<LedgerIndexes>();
         services.AddSingleton<IExchangeRateCache, MongoExchangeRateCache>();
         services.AddSingleton<IHistoricalExchangeRateProvider, NotConfiguredHistoricalRateProvider>();
@@ -107,6 +109,27 @@ public static class DependencyInjection
             }, provider.GetRequiredService<IOptions<KeycloakAdminOptions>>()));
         services.AddScoped<GlobalLogoutCoordinator>();
 
+        return services;
+    }
+
+    public static IServiceCollection AddLocalDemoData(this IServiceCollection services, IConfiguration configuration, string environmentName)
+    {
+        services.AddOptions<DemoDataOptions>()
+            .Configure(options =>
+            {
+                var raw = configuration["DemoData:Enabled"];
+                if (raw is not null && !bool.TryParse(raw, out _))
+                    throw new InvalidOperationException("DemoData:Enabled must be true or false.");
+                options.Enabled = raw is not null && bool.Parse(raw);
+            })
+            .Validate(options => !options.Enabled || environmentName is "Development" or "Test" or "Testing" or "IntegrationTest",
+                "Demo data is allowed only in Development or automated-test environments.")
+            .ValidateOnStart();
+        services.AddScoped<IDemoSeedRepository, MongoDemoSeedRepository>();
+        services.AddScoped<DemoDataSeeder>();
+        services.Replace(ServiceDescriptor.Scoped<IDemoDataSeeder>(provider =>
+            provider.GetRequiredService<IOptions<DemoDataOptions>>().Value.Enabled
+                ? provider.GetRequiredService<DemoDataSeeder>() : new DisabledDemoDataSeeder()));
         return services;
     }
 

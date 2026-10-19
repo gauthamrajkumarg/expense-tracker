@@ -201,6 +201,19 @@ public sealed class AppHostContractTests
             web.Annotations.OfType<OtlpExporterAnnotation>().Last().RequiredProtocol);
     }
 
+    [Theory]
+    [InlineData(null, "false")]
+    [InlineData("true", "true")]
+    public async Task DemoDataRequiresPrivateExplicitOptInAndIsOnlyPassedToApi(string? flag, string expected)
+    {
+        await using var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.ExpenseTracker_AppHost>(
+            flag is null ? [] : [$"--DemoData:Enabled={flag}"]);
+        var api = await ReadEnvironmentAsync(Resource(builder, "api"));
+        var web = await ReadEnvironmentAsync(Resource(builder, "web"));
+        Assert.Equal(expected, api.GetValueOrDefault("DemoData__Enabled"));
+        Assert.DoesNotContain(web.Keys, key => key.Contains("DEMO", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static async Task<IDistributedApplicationTestingBuilder> CreateBuilderAsync() =>
         await DistributedApplicationTestingBuilder.CreateAsync<Projects.ExpenseTracker_AppHost>();
 

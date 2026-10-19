@@ -79,6 +79,7 @@
       "depends_on": {"mongodb": {"condition": "service_healthy"}, "keycloak": {"condition": "service_healthy"}},
       "environment": {
         "ASPNETCORE_ENVIRONMENT": "Development",
+        "DemoData__Enabled": "${DEMO_DATA_ENABLED:-false}",
         "MongoDb__ConnectionString": "mongodb://${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in ignored .env}:${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in ignored .env}@mongodb:27017/?authSource=admin&replicaSet=rs0&directConnection=true",
         "MongoDb__DatabaseName": "expense_tracker",
         "Authentication__Issuer": "http://localhost:8080/realms/expense-tracker",
