@@ -8,7 +8,9 @@ After sign-in, set a display name and home currency and create your first bank o
 
 Quick Entry prepares an editable draft with visible source/confidence labels. Nothing is saved until explicit confirmation through the ordinary transaction create endpoint. Its conservative deterministic grammar, unsupported cases and privacy limits are documented in [Quick Entry](docs/quick-entry.md). Manual Add transaction remains available. No hosted AI, training dataset or local model runtime is required.
 
-Ledger writes require a transaction-capable MongoDB replica set; Aspire and Compose initialize the local single-node `rs0`. A standalone MongoDB server is insufficient. Ownership uses authenticated `(issuer, subject)`, never email or a resource ID alone. See [architecture](docs/architecture.md) and [development](docs/development.md) for boundaries and verification.
+Historical normalization keeps each original transaction amount and currency and records a separate dated snapshot with the target amount, rate, status, and provenance. Local development and tests use a small, deterministic fixture corpus; it is **not live market data**. Production has no configured cross-currency rate source yet and reports those results as unavailable. A private, opt-in synthetic demo ledger can exercise the fixture outcomes locally. See the [currency normalization runbook](docs/runbooks/currency-normalization.md) for rates, recalculation, demo setup, and operational limits.
+
+Ledger writes and normalization snapshots require a transaction-capable MongoDB replica set; Aspire and Compose initialize the local single-node `rs0`. A standalone MongoDB server is insufficient. Ownership uses authenticated `(issuer, subject)`, never email or a resource ID alone. See [architecture](docs/architecture.md) and [development](docs/development.md) for boundaries and verification.
 
 The production browser gate uses synthetic fixtures without live identity or financial services:
 
