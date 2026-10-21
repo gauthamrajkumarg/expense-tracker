@@ -153,6 +153,14 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
       width < 1024
         ? page.getByRole("list", { name: "Transaction cards" })
         : page.getByRole("table", { name: "Transaction history" });
+    const unavailable = ledger
+      .locator(width < 1024 ? "li" : "tr")
+      .filter({ hasText: "Synthetic unavailable rate" });
+    await expect(unavailable.getByLabel("Expense: JPY 12.345")).toBeVisible();
+    await expect(
+      unavailable.getByText("Unavailable", { exact: true }),
+    ).toBeVisible();
+    await expect(unavailable.getByText("No normalized amount")).toBeVisible();
     await expect(ledger.getByLabel("Previous basis: THB 123.45")).toBeVisible();
     await expect(ledger.getByText(/Current home currency: USD/)).toBeVisible();
     const disclosure = ledger
@@ -162,7 +170,9 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
     await page.keyboard.press("Enter");
     const details = disclosure.locator("..");
     await expect(details).toHaveAttribute("open", "");
-    await expect(details.getByText("2026-10-11", { exact: true })).toBeVisible();
+    await expect(
+      details.getByText("2026-10-11", { exact: true }),
+    ).toBeVisible();
     await expect(details.getByText("1 THB = 1 THB")).toBeVisible();
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";

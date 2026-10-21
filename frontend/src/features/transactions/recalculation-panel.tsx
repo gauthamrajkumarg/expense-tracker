@@ -23,6 +23,86 @@ type Operation = {
   message?: string;
 };
 
+type ResumeMetadata = Pick<Operation, "id" | "incomingCursor" | "target">;
+const recoveryMessage =
+  "A previous page may have been processed. Retry the same operation and incoming page to recover its result safely.";
+const storageMessage =
+  "This browser could not retain your recalculation for recovery. Restore session storage before retrying; no new request was sent.";
+
+function recoveryKey(ownerId?: string) {
+  return ownerId ? `expense-tracker:pending-recalculation:${ownerId}` : null;
+}
+
+function restore(ownerId?: string): {
+  operation: Operation | null;
+  error: string;
+} {
+  const key = recoveryKey(ownerId);
+  if (!key) return { operation: null, error: storageMessage };
+  try {
+    const saved = sessionStorage.getItem(key);
+    if (!saved) return { operation: null, error: "" };
+    const value: unknown = JSON.parse(saved);
+    if (
+      !value ||
+      typeof value !== "object" ||
+      !("id" in value) ||
+      typeof value.id !== "string" ||
+      !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value.id) ||
+      !("incomingCursor" in value) ||
+      !(
+        value.incomingCursor === null ||
+        typeof value.incomingCursor === "string"
+      ) ||
+      !("target" in value) ||
+      typeof value.target !== "string" ||
+      !/^[A-Z]{3}$/.test(value.target)
+    )
+      throw new Error("Invalid retained recalculation");
+    return {
+      operation: {
+        id: value.id,
+        incomingCursor: value.incomingCursor,
+        nextCursor: null,
+        result: null,
+        target: value.target,
+        phase: "uncertain",
+        message: recoveryMessage,
+      },
+      error: "",
+    };
+  } catch {
+    return { operation: null, error: storageMessage };
+  }
+}
+
+function retain(ownerId: string | undefined, page: ResumeMetadata) {
+  const key = recoveryKey(ownerId);
+  if (!key) throw new Error(storageMessage);
+  try {
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({
+        id: page.id,
+        incomingCursor: page.incomingCursor,
+        target: page.target,
+      } satisfies ResumeMetadata),
+    );
+  } catch {
+    throw new Error(storageMessage);
+  }
+}
+
+function clearRetained(ownerId?: string) {
+  const key = recoveryKey(ownerId);
+  if (!key) return;
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // A completed page may be safely replayed if storage cannot be cleared.
+  }
+}
+
 export function RecalculationPanel({
   homeCurrency,
   ownerId,
@@ -34,6 +114,11 @@ export function RecalculationPanel({
 }) {
   const [confirming, setConfirming] = useState(false);
   const [operation, setOperation] = useState<Operation | null>(null);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [recoveredOwner, setRecoveredOwner] = useState<string | undefined>(
+    undefined,
+  );
+  const [recoveryReady, setRecoveryReady] = useState(false);
   const operationRef = useRef<Operation | null>(null);
   const ownerRef = useRef(ownerId);
   const mounted = useRef(false);
@@ -49,10 +134,14 @@ export function RecalculationPanel({
     let live = true;
     ownerRef.current = ownerId;
     controller.current?.abort();
-    operationRef.current = null;
+    const recovered = restore(ownerId);
+    operationRef.current = recovered.operation;
     void Promise.resolve().then(() => {
       if (!live) return;
-      setOperation(null);
+      setOperation(recovered.operation);
+      setRecoveryError(recovered.error);
+      setRecoveredOwner(ownerId);
+      setRecoveryReady(true);
       setConfirming(false);
     });
     return () => {
@@ -67,7 +156,15 @@ export function RecalculationPanel({
   }
 
   async function run(page: Operation) {
+    if (!recoveryReady || recoveredOwner !== ownerId) return;
     if (operationRef.current?.phase === "pending") return;
+    try {
+      retain(ownerId, page);
+      setRecoveryError("");
+    } catch {
+      setRecoveryError(storageMessage);
+      return;
+    }
     const pending = { ...page, phase: "pending" as const, message: undefined };
     update(pending);
     const requestOwner = ownerId;
@@ -84,7 +181,7 @@ export function RecalculationPanel({
         requestController.signal.aborted
       )
         return;
-      update({
+      const resolved: Operation = {
         ...pending,
         result,
         nextCursor: result.nextCursor,
@@ -95,7 +192,16 @@ export function RecalculationPanel({
             : result.nextCursor
               ? "next"
               : "complete",
-      });
+      };
+      if (resolved.phase === "complete") clearRetained(requestOwner);
+      else {
+        try {
+          retain(requestOwner, resolved);
+        } catch {
+          setRecoveryError(storageMessage);
+        }
+      }
+      update(resolved);
       onRefresh();
     } catch (error) {
       if (
@@ -130,7 +236,6 @@ export function RecalculationPanel({
   function confirm() {
     if (operationRef.current && operationRef.current.phase !== "complete")
       return;
-    setConfirming(false);
     const page: Operation = {
       id: crypto.randomUUID(),
       incomingCursor: null,
@@ -139,7 +244,7 @@ export function RecalculationPanel({
       target: homeCurrency,
       phase: "next",
     };
-    operationRef.current = page;
+    setConfirming(false);
     void run(page);
   }
 
@@ -154,32 +259,47 @@ export function RecalculationPanel({
         explicitly recalculate. Your original transaction amounts and currencies
         stay unchanged.
       </p>
-      {!operation && !confirming && (
-        <Button variant="ghost" onClick={() => setConfirming(true)}>
-          Recalculate values
-        </Button>
+      {recoveryError && <p role="alert">{recoveryError}</p>}
+      {(!recoveryReady || recoveredOwner !== ownerId) && (
+        <p role="status">Checking for a pending recalculation…</p>
       )}
-      {operation?.phase === "complete" && !confirming && (
-        <Button variant="ghost" onClick={() => setConfirming(true)}>
-          Recalculate values again
-        </Button>
-      )}
-      {confirming && (
-        <div className="space-y-3 rounded-lg border p-3">
-          <p>
-            Recalculate all your transactions in bounded pages toward{" "}
-            {homeCurrency}. This includes transactions beyond the current
-            filters or visible page. Originals stay unchanged.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={confirm}>Confirm recalculation</Button>
-            <Button variant="ghost" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
+      {recoveryReady &&
+        recoveredOwner === ownerId &&
+        !recoveryError &&
+        !operation &&
+        !confirming && (
+          <Button variant="ghost" onClick={() => setConfirming(true)}>
+            Recalculate values
+          </Button>
+        )}
+      {recoveryReady &&
+        recoveredOwner === ownerId &&
+        !recoveryError &&
+        operation?.phase === "complete" &&
+        !confirming && (
+          <Button variant="ghost" onClick={() => setConfirming(true)}>
+            Recalculate values again
+          </Button>
+        )}
+      {recoveryReady &&
+        recoveredOwner === ownerId &&
+        !recoveryError &&
+        confirming && (
+          <div className="space-y-3 rounded-lg border p-3">
+            <p>
+              Recalculate all your transactions in bounded pages toward{" "}
+              {homeCurrency}. This includes transactions beyond the current
+              filters or visible page. Originals stay unchanged.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={confirm}>Confirm recalculation</Button>
+              <Button variant="ghost" onClick={() => setConfirming(false)}>
+                Cancel
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
-      {operation && (
+        )}
+      {recoveryReady && recoveredOwner === ownerId && operation && (
         <div aria-live="polite" className="space-y-3">
           <p>
             Operation target {operation.target}.{" "}
