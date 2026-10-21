@@ -146,7 +146,10 @@ it("shows loading then equivalent semantic table/cards with separate currencies 
     name: "Transaction history",
   });
   expect(
-    within(table).getByRole("columnheader", { name: "Amount" }),
+    within(table).getByRole("columnheader", { name: "Original" }),
+  ).toBeInTheDocument();
+  expect(
+    within(table).getByRole("columnheader", { name: "Normalized" }),
   ).toBeInTheDocument();
   expect(
     within(table).getByLabelText("Expense: THB 12345678901234567890.12"),
@@ -164,6 +167,57 @@ it("shows loading then equivalent semantic table/cards with separate currencies 
     2,
   );
   expect(screen.getByRole("button", { name: "Next page" })).toBeInTheDocument();
+});
+
+it("shows an old THB basis distinctly from current USD and offers confirmed recalculation", async () => {
+  installTransactions(async (request) =>
+    new URL(request.url).pathname === "/api/transactions"
+      ? Response.json({
+          items: [
+            {
+              ...transaction,
+              normalization: {
+                id: "snapshot",
+                operationId: "operation",
+                transactionVersion: 1,
+                originalAmount: transaction.amount,
+                sourceCurrency: "THB",
+                normalizedAmount: "123.45",
+                targetCurrency: "THB",
+                rate: "1",
+                provider: "Synthetic fixtures",
+                dataSetVersion: "v1",
+                effectiveDate: "2026-10-11",
+                effectiveAt: null,
+                retrievedAt: "2026-10-12T00:00:00Z",
+                createdAt: "2026-10-12T00:00:00Z",
+                roundingRule: "midpoint-to-even",
+                scale: 2,
+                status: "same_currency",
+                reason: null,
+                derivation: null,
+                basisChanged: true,
+                transactionVersionCurrent: true,
+              },
+            },
+          ],
+          nextCursor: null,
+        })
+      : undefined,
+  );
+  render(<TransactionWorkspace homeCurrency="USD" ownerId="owner-a" />);
+  const table = await screen.findByRole("table", {
+    name: "Transaction history",
+  });
+  expect(
+    within(table).getByLabelText("Previous basis: THB 123.45"),
+  ).toBeInTheDocument();
+  expect(
+    within(table).getByText(/Current home currency: USD/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: "Recalculate normalized values" }),
+  ).toBeInTheDocument();
 });
 it("retries an unavailable list and presents a useful empty state", async () => {
   let fail = true;

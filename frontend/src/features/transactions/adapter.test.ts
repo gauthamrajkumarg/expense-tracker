@@ -113,3 +113,33 @@ it.each([null, {}])(
     ).rejects.toMatchObject({ ambiguousCreate: true });
   },
 );
+
+it("sends a bounded recalculation page through the shared client with its exact operation and incoming cursor", async () => {
+  const requests: Request[] = [];
+  installLedgerApi(async (request) => {
+    requests.push(request);
+    return Response.json({
+      available: 1,
+      sameCurrency: 0,
+      stale: 0,
+      unavailable: 1,
+      failed: 0,
+      nextCursor: "next-page",
+      targetCurrency: "USD",
+    });
+  });
+  const page = await transactionApi.recalculate({
+    operationId: "b97b5b2e-48c1-4eaa-bcff-50242acfb1bc",
+    cursor: "incoming-page",
+    limit: 50,
+  });
+  expect(page.targetCurrency).toBe("USD");
+  expect(new URL(requests[0].url).pathname).toBe(
+    "/api/transactions/normalizations/recalculate",
+  );
+  expect(await requests[0].json()).toEqual({
+    operationId: "b97b5b2e-48c1-4eaa-bcff-50242acfb1bc",
+    cursor: "incoming-page",
+    limit: 50,
+  });
+});

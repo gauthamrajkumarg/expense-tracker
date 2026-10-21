@@ -1,17 +1,20 @@
 import type { Account, Category } from "@/features/onboarding/adapter";
 import { Button } from "@/components/ui/button";
 import { FinancialAmount } from "@/components/ui/financial-amount";
+import { NormalizationStatus } from "./normalization-status";
 import type { Transaction } from "./types";
 export function TransactionList({
   transactions,
   accounts,
   categories,
+  homeCurrency,
   onEdit,
   onDelete,
 }: {
   transactions: Transaction[];
   accounts: Account[];
   categories: Category[];
+  homeCurrency?: string;
   onEdit: (transaction: Transaction, trigger: HTMLButtonElement) => void;
   onDelete: (transaction: Transaction, trigger: HTMLButtonElement) => void;
 }) {
@@ -64,11 +67,13 @@ export function TransactionList({
         <caption className="sr-only">Transaction history</caption>
         <thead>
           <tr>
-            {["Date", "Details", "Amount", "Actions"].map((label) => (
-              <th scope="col" key={label} className="border-b p-3">
-                {label}
-              </th>
-            ))}
+            {["Date", "Details", "Original", "Normalized", "Actions"].map(
+              (label) => (
+                <th scope="col" key={label} className="border-b p-3">
+                  {label}
+                </th>
+              ),
+            )}
           </tr>
         </thead>
         <tbody>
@@ -91,6 +96,13 @@ export function TransactionList({
                 {transaction.note && <p className="mt-2">{transaction.note}</p>}
               </th>
               <td className="border-b p-3">{amount(transaction)}</td>
+              <td className="border-b p-3">
+                <NormalizationStatus
+                  transaction={transaction}
+                  homeCurrency={homeCurrency}
+                  showOriginal={false}
+                />
+              </td>
               <td className="border-b p-3">{actions(transaction)}</td>
             </tr>
           ))}
@@ -117,10 +129,13 @@ export function TransactionList({
                 <dd>{accountName(transaction)}</dd>
               </div>
               <div className="mt-2">
-                <dt className="text-muted-foreground text-sm">
-                  {direction(transaction) === "income" ? "Income" : "Expense"}
-                </dt>
-                <dd>{amount(transaction)}</dd>
+                <dt className="sr-only">Amounts and normalization</dt>
+                <dd>
+                  <NormalizationStatus
+                    transaction={transaction}
+                    homeCurrency={homeCurrency}
+                  />
+                </dd>
               </div>
               {transaction.merchant && (
                 <div className="mt-2">

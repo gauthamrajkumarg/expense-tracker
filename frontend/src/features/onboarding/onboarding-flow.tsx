@@ -219,6 +219,7 @@ export function OnboardingFlow({
           <TransactionWorkspace
             key={data.profile.id}
             ownerId={data.profile.id}
+            homeCurrency={data.profile.homeCurrency ?? ""}
             revision={revision}
           />
         </section>
