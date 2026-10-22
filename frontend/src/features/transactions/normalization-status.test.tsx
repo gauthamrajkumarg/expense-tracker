@@ -45,7 +45,7 @@ it("keeps a large fractional original and an unavailable normalized amount disti
 it.each([
   ["available", "Normalized", "USD 4503599627370496.56"],
   ["same_currency", "Same currency", "JPY 9007199254740993"],
-  ["stale", "Stale rate", "USD 4503599627370496.56"],
+  ["stale", "Stale rate", "No normalized amount"],
   ["unavailable", "Unavailable", "No normalized amount"],
   ["failed", "Failed", "No normalized amount"],
 ])("shows %s status and keeps the original", (status, label, value) => {
@@ -62,7 +62,9 @@ it.each([
           rate: status === "same_currency" ? "1" : snapshot.rate,
           scale: status === "same_currency" ? 0 : 2,
           normalizedAmount:
-            status === "unavailable" || status === "failed"
+            status === "unavailable" ||
+            status === "failed" ||
+            status === "stale"
               ? null
               : status === "same_currency"
                 ? "9007199254740993"
@@ -74,7 +76,7 @@ it.each([
   );
   expect(screen.getByText(/9007199254740993\.123456789/)).toBeInTheDocument();
   expect(screen.getByText(new RegExp(label))).toBeInTheDocument();
-  if (status === "unavailable" || status === "failed")
+  if (status === "unavailable" || status === "failed" || status === "stale")
     expect(screen.getByText(new RegExp(value))).toBeInTheDocument();
   else
     expect(

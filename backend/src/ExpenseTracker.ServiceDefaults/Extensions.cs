@@ -92,7 +92,7 @@ public static class Extensions
                             !context.Request.Path.StartsWithSegments(HealthPath)
                             && !context.Request.Path.StartsWithSegments(AlivePath))
                     .AddHttpClientInstrumentation()
-                    .AddProcessor(new RemoveUserAgentProcessor());
+                    .AddProcessor(new RemoveSensitiveHttpAttributesProcessor());
 
                 if (useOtlp)
                 {
@@ -114,9 +114,15 @@ public static class Extensions
         return app;
     }
 
-    private sealed class RemoveUserAgentProcessor : BaseProcessor<Activity>
+    private sealed class RemoveSensitiveHttpAttributesProcessor : BaseProcessor<Activity>
     {
-        public override void OnEnd(Activity activity) => activity.SetTag("user_agent.original", null);
+        public override void OnEnd(Activity activity)
+        {
+            // Keep bounded http.route/method/status, never the raw URL or its aliases.
+            foreach (var tag in new[] { "user_agent.original", "url.path", "url.query", "url.full",
+                "http.url", "http.target", "http.path", "http.query" })
+                activity.SetTag(tag, null);
+        }
     }
 }
 

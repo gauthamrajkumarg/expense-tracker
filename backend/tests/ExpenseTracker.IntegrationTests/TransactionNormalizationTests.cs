@@ -263,6 +263,27 @@ public sealed class TransactionNormalizationTests
         Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
     }
 
+    [Fact]
+    public async Task Recalculation_rate_limit_returns_retry_after_and_isolates_other_owners_and_routes()
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory); using var other = Client(factory, "other");
+        await SetHome(client, "THB"); await SetHome(other, "THB");
+        const string route = "/api/transactions/normalizations/recalculate";
+        for (var i = 0; i < 20; i++)
+        {
+            using var response = await client.PostAsJsonAsync(route, new { operationId = Guid.NewGuid(), limit = 1 });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        using var limited = await client.PostAsJsonAsync(route, new { operationId = Guid.NewGuid(), limit = 1 });
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.NotNull(limited.Headers.RetryAfter?.Delta);
+        Assert.InRange(limited.Headers.RetryAfter.Delta.Value.TotalSeconds, 1, 60);
+        using var fresh = await other.PostAsJsonAsync(route, new { operationId = Guid.NewGuid(), limit = 1 });
+        Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
+        using var list = await client.GetAsync("/api/transactions");
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+    }
+
     private static async Task<JsonElement> Read(HttpClient client, Guid id)
     { using var response = await client.GetAsync($"/api/transactions/{id}"); Assert.Equal(HttpStatusCode.OK, response.StatusCode); return await Json(response); }
 

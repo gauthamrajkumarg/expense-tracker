@@ -185,7 +185,27 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
       panel.getByRole("button", { name: "Recalculate values" }),
       page,
     );
-    await panel.getByRole("button", { name: "Recalculate values" }).click();
+    const panelHeading = panel.getByRole("heading", {
+      name: "Recalculate normalized values",
+    });
+    await tabTo(
+      page,
+      panel.getByRole("button", { name: "Recalculate values" }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
+    await tabTo(
+      page,
+      panel.getByRole("button", { name: "Cancel", exact: true }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      panel.getByRole("button", { name: "Recalculate values" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
     expect(
       api.writes.filter(
         (write) =>
@@ -197,15 +217,29 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
       panel.getByRole("button", { name: "Confirm recalculation" }),
       page,
     );
-    await panel.getByRole("button", { name: "Confirm recalculation" }).click();
+    await tabTo(
+      page,
+      panel.getByRole("button", { name: "Confirm recalculation" }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
     await expect(panel.getByText("Failed: 1")).toBeVisible();
     await expect(panel.getByText("Available: 1")).toBeVisible();
-    await panel.getByRole("button", { name: "Retry same page" }).click();
+    await expect(panelHeading).toBeFocused();
+    await tabTo(page, panel.getByRole("button", { name: "Retry same page" }));
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
     await expect(panel.getByText("Failed: 0")).toBeVisible();
-    await panel.getByRole("button", { name: "Continue to next page" }).click();
+    await tabTo(
+      page,
+      panel.getByRole("button", { name: "Continue to next page" }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
     await expect(
       panel.getByText("This recalculation is complete."),
     ).toBeVisible();
+    await expect(panelHeading).toBeFocused();
     await expect(ledger.getByLabel("Normalized: USD 12.34")).toBeVisible();
     const recalculations = api.writes.filter(
       (write) => write.path === "/api/transactions/normalizations/recalculate",

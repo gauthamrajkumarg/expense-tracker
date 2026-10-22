@@ -26,6 +26,8 @@ type Operation = {
 type ResumeMetadata = Pick<Operation, "id" | "incomingCursor" | "target">;
 const recoveryMessage =
   "A previous page may have been processed. Retry the same operation and incoming page to recover its result safely.";
+const processedStorageMessage =
+  "This page was processed, but this browser could not retain its updated recovery details. The results below are saved on the server. Restore session storage before retrying this same page safely.";
 const storageMessage =
   "This browser could not retain your recalculation for recovery. Restore session storage before retrying; no new request was sent.";
 
@@ -119,6 +121,7 @@ export function RecalculationPanel({
     undefined,
   );
   const [recoveryReady, setRecoveryReady] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const operationRef = useRef<Operation | null>(null);
   const ownerRef = useRef(ownerId);
   const mounted = useRef(false);
@@ -155,9 +158,17 @@ export function RecalculationPanel({
     setOperation(next);
   }
 
+  function setConfirmation(value: boolean) {
+    headingRef.current?.focus();
+    setConfirming(value);
+  }
+
   async function run(page: Operation) {
     if (!recoveryReady || recoveredOwner !== ownerId) return;
     if (operationRef.current?.phase === "pending") return;
+    // Move focus before replacing the initiating control. The heading survives
+    // every phase; later responses/refreshes never take focus from other work.
+    headingRef.current?.focus();
     try {
       retain(ownerId, page);
       setRecoveryError("");
@@ -198,7 +209,7 @@ export function RecalculationPanel({
         try {
           retain(requestOwner, resolved);
         } catch {
-          setRecoveryError(storageMessage);
+          setRecoveryError(processedStorageMessage);
         }
       }
       update(resolved);
@@ -253,7 +264,13 @@ export function RecalculationPanel({
       aria-label="Recalculate normalized values"
       className="bg-card min-w-0 space-y-3 rounded-2xl border p-4 sm:p-5"
     >
-      <h3 className="font-bold">Recalculate normalized values</h3>
+      <h3
+        ref={headingRef}
+        tabIndex={-1}
+        className="font-bold focus-visible:outline-2 focus-visible:outline-offset-4"
+      >
+        Recalculate normalized values
+      </h3>
       <p className="text-muted-foreground text-sm">
         Existing snapshots keep their original home-currency basis until you
         explicitly recalculate. Your original transaction amounts and currencies
@@ -268,7 +285,7 @@ export function RecalculationPanel({
         !recoveryError &&
         !operation &&
         !confirming && (
-          <Button variant="ghost" onClick={() => setConfirming(true)}>
+          <Button variant="ghost" onClick={() => setConfirmation(true)}>
             Recalculate values
           </Button>
         )}
@@ -277,7 +294,7 @@ export function RecalculationPanel({
         !recoveryError &&
         operation?.phase === "complete" &&
         !confirming && (
-          <Button variant="ghost" onClick={() => setConfirming(true)}>
+          <Button variant="ghost" onClick={() => setConfirmation(true)}>
             Recalculate values again
           </Button>
         )}
@@ -293,7 +310,7 @@ export function RecalculationPanel({
             </p>
             <div className="flex flex-wrap gap-2">
               <Button onClick={confirm}>Confirm recalculation</Button>
-              <Button variant="ghost" onClick={() => setConfirming(false)}>
+              <Button variant="ghost" onClick={() => setConfirmation(false)}>
                 Cancel
               </Button>
             </div>

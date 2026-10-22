@@ -1,4 +1,5 @@
 using ExpenseTracker.Application.ExchangeRates;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 
 namespace ExpenseTracker.Infrastructure.Persistence.Ledger;
@@ -22,8 +23,11 @@ public sealed class ExchangeRateCacheDocument
     [BsonElement("rate")]
     public string? Rate { get; init; }
     [BsonElement("effectiveAt")]
+    // Strings retain all accepted ticks; the driver also reads legacy BSON dates.
+    [BsonRepresentation(BsonType.String)]
     public DateTime? EffectiveAt { get; init; }
     [BsonElement("retrievedAt")]
+    [BsonRepresentation(BsonType.String)]
     public required DateTime RetrievedAt { get; init; }
     [BsonElement("reason")]
     public string? Reason { get; init; }
