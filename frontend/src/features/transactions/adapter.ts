@@ -6,6 +6,7 @@ import type {
   Transaction,
   TransactionQuery,
   TransactionUpdate,
+  RecalculationRequest,
 } from "./types";
 async function read<T>(
   request: Promise<{
@@ -36,6 +37,13 @@ const options = (signal?: AbortSignal) => ({
     : AbortSignal.timeout(20_000),
 });
 export const transactionApi = {
+  recalculate: (body: RecalculationRequest, signal?: AbortSignal) =>
+    read(
+      apiClient.POST("/api/transactions/normalizations/recalculate", {
+        ...options(signal),
+        body,
+      }),
+    ),
   summary: (signal?: AbortSignal) =>
     read(apiClient.GET("/api/transactions/summary", options(signal))),
   interpret: (

@@ -42,9 +42,33 @@ const transaction: Schemas["TransactionResponse"] = {
   occurredOn: "2026-10-11",
   note: longNote,
   merchant: "Synthetic Cafe",
+  normalization: null,
   createdAt: stamp,
   updatedAt: stamp,
   version: 1,
+};
+const historicalSnapshot: Schemas["TransactionNormalizationResponse"] = {
+  id: "50000000-0000-4000-8000-000000000001",
+  operationId: "60000000-0000-4000-8000-000000000001",
+  transactionVersion: 1,
+  originalAmount: "123.45",
+  sourceCurrency: "THB",
+  normalizedAmount: "123.45",
+  targetCurrency: "THB",
+  rate: "1",
+  provider: "Synthetic historical fixtures",
+  dataSetVersion: "2026-test-v1",
+  effectiveDate: "2026-10-11",
+  effectiveAt: null,
+  retrievedAt: stamp,
+  createdAt: stamp,
+  roundingRule: "midpoint-to-even",
+  scale: 2,
+  status: "same_currency",
+  reason: null,
+  derivation: null,
+  basisChanged: true,
+  transactionVersionCurrent: true,
 };
 const explicit = (value: string) => ({
   value,
@@ -60,21 +84,57 @@ const unresolved = {
 };
 export async function installLedger(
   page: Page,
-  options: { signedOut?: boolean; unsupported?: boolean; busy?: boolean } = {},
+  options: {
+    signedOut?: boolean;
+    unsupported?: boolean;
+    busy?: boolean;
+    normalization?: "basis-changed";
+    recalculation?: "partial" | "unauthorized" | "ambiguous";
+  } = {},
 ) {
   await page.clock.setFixedTime("2026-10-11T12:00:00Z");
   const writes: { method: string; path: string; body: unknown }[] = [];
   const reads: string[] = [];
   const unexpected: string[] = [];
   page.on("pageerror", () => unexpected.push("browser runtime error"));
-  let rows = [{ ...transaction }];
+  let rows: Schemas["TransactionResponse"][] =
+    options.normalization === "basis-changed"
+      ? [
+          {
+            ...transaction,
+            amount: "123.45",
+            normalization: historicalSnapshot,
+          },
+          {
+            ...transaction,
+            id: "30000000-0000-4000-8000-000000000003",
+            amount: "12.345",
+            currency: "JPY",
+            note: "Synthetic unavailable rate",
+            normalization: {
+              ...historicalSnapshot,
+              id: "50000000-0000-4000-8000-000000000002",
+              originalAmount: "12.345",
+              sourceCurrency: "JPY",
+              normalizedAmount: null,
+              targetCurrency: "USD",
+              rate: null,
+              status: "unavailable",
+              reason: "missing_rate",
+              basisChanged: false,
+            },
+          },
+        ]
+      : [{ ...transaction }];
+  let recalculationId: string | null = null;
+  let firstPageAttempts = 0;
   let currentAccount = { ...account };
   let currentCategory = { ...category };
   let currentProfile: Schemas["UserProfileResponse"] = {
     id: "40000000-0000-4000-8000-000000000001",
     displayName: "SyntheticPerson",
     email: "fixture@example.test",
-    homeCurrency: "THB",
+    homeCurrency: options.normalization === "basis-changed" ? "USD" : "THB",
     createdAt: stamp,
     updatedAt: stamp,
     version: 1,
@@ -172,6 +232,71 @@ export async function installLedger(
           },
         ],
       } satisfies Schemas["LedgerSummary"]);
+    if (
+      path === "/api/transactions/normalizations/recalculate" &&
+      method === "POST" &&
+      options.recalculation
+    ) {
+      const body =
+        request.postDataJSON() as Schemas["RecalculateTransactionNormalizationsRequest"];
+      if (
+        !body.operationId ||
+        body.limit !== 50 ||
+        (body.cursor !== null && body.cursor !== "next-page") ||
+        (recalculationId && body.operationId !== recalculationId)
+      ) {
+        unexpected.push("invalid recalculation request");
+        return json(
+          { title: "Invalid synthetic recalculation", status: 400 },
+          400,
+        );
+      }
+      recalculationId = body.operationId;
+      if (options.recalculation === "unauthorized")
+        return json({ title: "Unauthorized", status: 401 }, 401);
+      if (options.recalculation === "ambiguous" && firstPageAttempts++ === 0)
+        return route.abort();
+      if (body.cursor === null) {
+        firstPageAttempts += options.recalculation === "partial" ? 1 : 0;
+        return json({
+          available: 1,
+          sameCurrency: 0,
+          stale: 0,
+          unavailable: 0,
+          failed:
+            options.recalculation === "partial" && firstPageAttempts === 1
+              ? 1
+              : 0,
+          nextCursor: "next-page",
+          targetCurrency: "USD",
+        } satisfies Schemas["RecalculateTransactionNormalizationsResponse"]);
+      }
+      rows = rows.map((row) =>
+        row.id === transactionId
+          ? {
+              ...row,
+              normalization: {
+                ...historicalSnapshot,
+                operationId: body.operationId,
+                normalizedAmount: "12.34",
+                targetCurrency: "USD",
+                rate: "0.1",
+                status: "available",
+                basisChanged: false,
+              },
+            }
+          : row,
+      );
+      return json({
+        available: 1,
+        sameCurrency: 0,
+        stale: 0,
+        unavailable: 1,
+        failed: 0,
+        nextCursor: null,
+        targetCurrency: "USD",
+      } satisfies Schemas["RecalculateTransactionNormalizationsResponse"]);
+    }
     if (path === "/api/transactions/interpret" && method === "POST") {
       if (options.busy) return json({ title: "Busy", status: 429 }, 429);
       const draft: Schemas["TransactionDraft"] = {

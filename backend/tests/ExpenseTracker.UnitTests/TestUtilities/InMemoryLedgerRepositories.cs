@@ -10,6 +10,17 @@ using ExpenseTracker.Domain.Transactions;
 
 namespace ExpenseTracker.Testing;
 
+internal sealed class UnavailableNormalizationAccess : ITransactionNormalizationAccess
+{
+    public Task<TransactionNormalizationSnapshot> NormalizeAsync(UserIdentity owner, Guid transactionId, Guid operationId, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("Normalization is intentionally unavailable in this ledger-only fixture.");
+    public Task<TransactionNormalizationView?> GetCurrentAsync(UserIdentity owner, Guid transactionId, CancellationToken cancellationToken) =>
+        Task.FromResult<TransactionNormalizationView?>(null);
+    public Task<TransactionNormalizationSnapshot?> NormalizeVersionAsync(UserIdentity owner, Guid transactionId,
+        long expectedVersion, Guid operationId, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("Normalization is intentionally unavailable in this ledger-only fixture.");
+}
+
 internal sealed class InMemoryLedgerWriteCoordinator : ILedgerWriteCoordinator
 {
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -207,4 +218,53 @@ internal sealed class InMemoryCategoryRepository : ICategoryRepository
     }
 
     private static OwnerKey Key(UserIdentity owner) => OwnerKey.Create(owner.Issuer, owner.Subject);
+}
+
+internal sealed class InMemoryTransactionNormalizationRepository(ITransactionRepository transactions) : ITransactionNormalizationRepository
+{
+    public List<TransactionNormalizationSnapshot> Items { get; } = [];
+    public Dictionary<(UserIdentity Owner, Guid Operation), NormalizationOperation> Operations { get; } = [];
+    private readonly Dictionary<(UserIdentity Owner, Guid Operation, string Token), NormalizationContinuation> continuations = [];
+    public Func<Task>? AfterAppend { get; set; }
+    public Func<TransactionNormalizationSnapshot, Task>? BeforeAppend { get; set; }
+    public async Task<TransactionNormalizationSnapshot?> AppendIfCurrentAsync(UserIdentity owner, TransactionNormalizationSnapshot snapshot, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (BeforeAppend is not null) await BeforeAppend(snapshot);
+        if (snapshot.OwnerKey != OwnerKey.Create(owner.Issuer, owner.Subject)) throw new InvalidOperationException();
+        if ((await transactions.FindAsync(owner, snapshot.TransactionId, ct))?.Version != snapshot.TransactionVersion) return null;
+        var replay = await FindReplayAsync(owner, snapshot.OperationId, snapshot.TransactionId, snapshot.TransactionVersion, snapshot.TargetCurrency, ct);
+        if (replay is not null) return replay;
+        Items.Add(snapshot);
+        if (AfterAppend is not null) await AfterAppend();
+        return (await transactions.FindAsync(owner, snapshot.TransactionId, ct))?.Version == snapshot.TransactionVersion ? snapshot : null;
+    }
+    public Task<TransactionNormalizationSnapshot?> FindReplayAsync(UserIdentity owner, Guid operation, Guid id, long version, string target, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(Items.SingleOrDefault(x => x.OwnerKey == OwnerKey.Create(owner.Issuer, owner.Subject) && x.OperationId == operation && x.TransactionId == id && x.TransactionVersion == version && x.TargetCurrency == target));
+    }
+    public async Task<TransactionNormalizationSnapshot?> FindCurrentAsync(UserIdentity owner, Guid id, long version, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var result = Items.LastOrDefault(x => x.OwnerKey == OwnerKey.Create(owner.Issuer, owner.Subject) && x.TransactionId == id && x.TransactionVersion == version);
+        return (await transactions.FindAsync(owner, id, ct))?.Version == version ? result : null;
+    }
+    public Task<NormalizationOperation?> FindOperationAsync(UserIdentity owner, Guid operation, CancellationToken ct)
+    { ct.ThrowIfCancellationRequested(); return Task.FromResult(Operations.GetValueOrDefault((owner, operation))); }
+    public Task<NormalizationOperation> GetOrCreateOperationAsync(UserIdentity owner, NormalizationOperation candidate, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested(); var key = (owner, candidate.OperationId);
+        if (!Operations.TryGetValue(key, out var found)) Operations[key] = found = candidate;
+        return Task.FromResult(found);
+    }
+    public Task<NormalizationContinuation?> FindContinuationAsync(UserIdentity owner, Guid operation, string token, CancellationToken ct)
+    { ct.ThrowIfCancellationRequested(); return Task.FromResult(continuations.GetValueOrDefault((owner, operation, token))); }
+    public Task<NormalizationContinuation> GetOrCreateContinuationAsync(UserIdentity owner, Guid operation, TransactionCursor position, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var found = continuations.Where(x => x.Key.Owner == owner && x.Key.Operation == operation).Select(x => x.Value).FirstOrDefault(x => x.Position == position);
+        if (found is null) { found = new(Guid.NewGuid().ToString("N"), position); continuations.Add((owner, operation, found.Token), found); }
+        return Task.FromResult(found);
+    }
 }

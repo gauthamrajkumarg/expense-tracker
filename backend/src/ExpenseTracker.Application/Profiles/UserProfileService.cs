@@ -1,3 +1,4 @@
+using ExpenseTracker.Application.DemoData;
 using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Domain.Common;
 using ExpenseTracker.Domain.Money;
@@ -5,14 +6,16 @@ using ExpenseTracker.Domain.Profiles;
 
 namespace ExpenseTracker.Application.Profiles;
 
-public sealed class UserProfileService(IUserProfileRepository repository, TimeProvider timeProvider)
+public sealed class UserProfileService(IUserProfileRepository repository, TimeProvider timeProvider, IDemoDataSeeder? demoData = null)
 {
     public async Task<UserProfile> GetOrCreateAsync(UserIdentity identity, CancellationToken cancellationToken)
     {
         var owner = OwnerKey.Create(identity.Issuer, identity.Subject);
         var existing = await repository.FindAsync(identity, cancellationToken);
-        return existing ?? await repository.GetOrCreateAsync(identity,
+        var profile = existing ?? await repository.GetOrCreateAsync(identity,
             UserProfile.Bootstrap(owner, timeProvider.GetUtcNow()), cancellationToken);
+        if (demoData is not null) await demoData.EnsureSeededAsync(identity, cancellationToken);
+        return profile;
     }
 
     public async Task<UserProfile> UpdateAsync(UserIdentity identity, UpdateUserProfileCommand command,
@@ -29,6 +32,7 @@ public sealed class UserProfileService(IUserProfileRepository repository, TimePr
         var updated = current.Update(command.DisplayName, currency, timeProvider.GetUtcNow());
         if (!await repository.TryUpdateAsync(identity, updated, command.Version, cancellationToken))
             throw new ProfileConcurrencyException();
+        if (demoData is not null) await demoData.EnsureSeededAsync(identity, cancellationToken);
         return updated;
     }
 }

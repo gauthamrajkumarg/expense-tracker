@@ -139,6 +139,122 @@ async function accessibility(page: import("@playwright/test").Page) {
 }
 
 for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+  test(`normalization provenance, confirmed partial resume, and 200% text at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const api = await installLedger(page, {
+      normalization: "basis-changed",
+      recalculation: "partial",
+    });
+    await openLedger(page);
+    const ledger =
+      width < 1024
+        ? page.getByRole("list", { name: "Transaction cards" })
+        : page.getByRole("table", { name: "Transaction history" });
+    const unavailable = ledger
+      .locator(width < 1024 ? "li" : "tr")
+      .filter({ hasText: "Synthetic unavailable rate" });
+    await expect(unavailable.getByLabel("Expense: JPY 12.345")).toBeVisible();
+    await expect(
+      unavailable.getByText("Unavailable", { exact: true }),
+    ).toBeVisible();
+    await expect(unavailable.getByText("No normalized amount")).toBeVisible();
+    await expect(ledger.getByLabel("Previous basis: THB 123.45")).toBeVisible();
+    await expect(ledger.getByText(/Current home currency: USD/)).toBeVisible();
+    const disclosure = ledger
+      .getByRole("button", { name: "Conversion details" })
+      .first();
+    await tabTo(page, disclosure);
+    await page.keyboard.press("Enter");
+    const details = disclosure.locator("..");
+    await expect(details).toHaveAttribute("open", "");
+    await expect(
+      details.getByText("2026-10-11", { exact: true }),
+    ).toBeVisible();
+    await expect(details.getByText("1 THB = 1 THB")).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await noOverflow(page);
+    const panel = page.getByRole("region", {
+      name: "Recalculate normalized values",
+    });
+    await reachable(
+      panel.getByRole("button", { name: "Recalculate values" }),
+      page,
+    );
+    const panelHeading = panel.getByRole("heading", {
+      name: "Recalculate normalized values",
+    });
+    await tabTo(
+      page,
+      panel.getByRole("button", { name: "Recalculate values" }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
+    await tabTo(
+      page,
+      panel.getByRole("button", { name: "Cancel", exact: true }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      panel.getByRole("button", { name: "Recalculate values" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
+    expect(
+      api.writes.filter(
+        (write) =>
+          write.path === "/api/transactions/normalizations/recalculate",
+      ),
+    ).toHaveLength(0);
+    await expect(panel).toContainText("all your transactions");
+    await reachable(
+      panel.getByRole("button", { name: "Confirm recalculation" }),
+      page,
+    );
+    await tabTo(
+      page,
+      panel.getByRole("button", { name: "Confirm recalculation" }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
+    await expect(panel.getByText("Failed: 1")).toBeVisible();
+    await expect(panel.getByText("Available: 1")).toBeVisible();
+    await expect(panelHeading).toBeFocused();
+    await tabTo(page, panel.getByRole("button", { name: "Retry same page" }));
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
+    await expect(panel.getByText("Failed: 0")).toBeVisible();
+    await tabTo(
+      page,
+      panel.getByRole("button", { name: "Continue to next page" }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(panelHeading).toBeFocused();
+    await expect(
+      panel.getByText("This recalculation is complete."),
+    ).toBeVisible();
+    await expect(panelHeading).toBeFocused();
+    await expect(ledger.getByLabel("Normalized: USD 12.34")).toBeVisible();
+    const recalculations = api.writes.filter(
+      (write) => write.path === "/api/transactions/normalizations/recalculate",
+    );
+    expect(recalculations).toHaveLength(3);
+    expect(recalculations[1].body).toEqual(recalculations[0].body);
+    expect(recalculations[2].body).toMatchObject({
+      operationId: (recalculations[0].body as { operationId: string })
+        .operationId,
+      cursor: "next-page",
+      limit: 50,
+    });
+    expect(api.unexpected).toEqual([]);
+    await noOverflow(page);
+  });
   test.describe(`${width}px product`, () => {
     test.use({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     test("WCAG automated checks cover light/dark workspace and editor", async ({

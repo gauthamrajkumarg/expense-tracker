@@ -1,6 +1,13 @@
 import type { components, operations } from "@/lib/api/generated/schema";
 export type Transaction = components["schemas"]["TransactionResponse"];
 export type TransactionPage = components["schemas"]["TransactionPageResponse"];
+export type TransactionNormalization = NonNullable<
+  Transaction["normalization"]
+>;
+export type RecalculationRequest =
+  components["schemas"]["RecalculateTransactionNormalizationsRequest"];
+export type RecalculationResult =
+  components["schemas"]["RecalculateTransactionNormalizationsResponse"];
 export type InterpretationDraft = components["schemas"]["TransactionDraft"];
 export type NewTransaction = components["schemas"]["CreateTransactionRequest"];
 export type CreateRecovery = {

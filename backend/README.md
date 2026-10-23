@@ -178,3 +178,17 @@ Supply authentication through private environment configuration when required.
 The live suite allocates uniquely named `ledger_contract_*` databases and removes
 only those test databases. Platform CI runs it in the Compose network after Mongo
 is healthy. Without `LEDGER_LIVE_TESTS=1`, every live ledger case reports a clear skip.
+
+## Historical normalization
+
+Transaction reads expose a nullable normalization snapshot alongside the unchanged original amount and currency. Snapshots are append-only, owner-scoped by exact authenticated issuer and subject, and matched to the current transaction version. The rate is target-currency units per one source-currency unit. Available conversions use exact decimal arithmetic and one midpoint-to-even final rounding at the target currency's committed minor-unit scale. Stale and unavailable rates retain provenance without a converted amount. A home-currency change can expose the previous current-version snapshot with `basisChanged=true` until explicit recalculation. The [normalization runbook](../docs/runbooks/currency-normalization.md) explains the full contract and fixture limits.
+
+`POST /api/transactions/normalizations/recalculate` requires an operation UUID and accepts an optional opaque cursor and page limit 1–100. Retry a failed or uncertain page with the same UUID and incoming cursor; move to `nextCursor` only after accepting the page. The operation pins the target currency. Development/test environments use the committed deterministic `v1` fixture, with no date fallback or live network calls. Production has an unavailable provider until a separate live adapter is implemented. The private opt-in demo setting is documented in [configuration](../docs/configuration.md#optional-local-synthetic-demo-ledger).
+
+For all live Mongo contracts against a disposable replica set, set `LEDGER_LIVE_TESTS=1` and the private `LEDGER_MONGO_CONNECTION_STRING`, then run from `backend/`:
+
+```sh
+dotnet test tests/ExpenseTracker.IntegrationTests --filter 'FullyQualifiedName~LedgerMongoIntegrationTests|FullyQualifiedName~ExchangeRateMongoIntegrationTests|FullyQualifiedName~TransactionNormalizationMongoTests|FullyQualifiedName~DemoDataMongoTests'
+```
+
+Platform CI runs this union in its isolated Compose network. The ordinary solution test command still runs deterministic coverage without live Mongo.

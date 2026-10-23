@@ -1,3 +1,4 @@
+using ExpenseTracker.Application.DemoData;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Application.Accounts;
 using ExpenseTracker.Application.Categories;
@@ -5,6 +6,8 @@ using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Application.Profiles;
 using ExpenseTracker.Application.Ledger;
 using ExpenseTracker.Application.Transactions;
+using ExpenseTracker.Application.ExchangeRates;
+using ExpenseTracker.Infrastructure.ExchangeRates;
 using ExpenseTracker.Infrastructure.Identity;
 using ExpenseTracker.Infrastructure.Persistence;
 using ExpenseTracker.Infrastructure.Persistence.Ledger;
@@ -53,7 +56,10 @@ public static class DependencyInjection
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
         services.AddSingleton<IUserProfileRepository, MongoUserProfileRepository>();
         services.AddScoped<UserProfileService>();
+        services.AddSingleton<IDemoDataSeeder, DisabledDemoDataSeeder>();
         services.AddSingleton<LedgerIndexes>();
+        services.AddSingleton<IExchangeRateCache, MongoExchangeRateCache>();
+        services.AddSingleton<IHistoricalExchangeRateProvider, NotConfiguredHistoricalRateProvider>();
         services.AddScoped<MongoLedgerSession>();
         services.AddScoped<ILedgerWriteCoordinator, MongoLedgerWriteCoordinator>();
         services.AddScoped<IFinancialAccountRepository, MongoFinancialAccountRepository>();
@@ -63,6 +69,9 @@ public static class DependencyInjection
         services.AddScoped<FinancialAccountService>();
         services.AddScoped<CategoryService>();
         services.AddScoped<TransactionService>();
+        services.AddScoped<ITransactionNormalizationRepository, MongoTransactionNormalizationRepository>();
+        services.AddScoped<TransactionNormalizationService>();
+        services.AddScoped<ITransactionNormalizationAccess>(provider => provider.GetRequiredService<TransactionNormalizationService>());
         services.AddScoped<TransactionQueries>();
         services.AddScoped<LedgerSummaryQueries>();
 
@@ -103,6 +112,37 @@ public static class DependencyInjection
         return services;
     }
 
+    public static IServiceCollection AddLocalDemoData(this IServiceCollection services, IConfiguration configuration, string environmentName)
+    {
+        services.AddOptions<DemoDataOptions>()
+            .Configure(options =>
+            {
+                var raw = configuration["DemoData:Enabled"];
+                if (raw is not null && !bool.TryParse(raw, out _))
+                    throw new InvalidOperationException("DemoData:Enabled must be true or false.");
+                options.Enabled = raw is not null && bool.Parse(raw);
+            })
+            .Validate(options => !options.Enabled || environmentName is "Development" or "Test" or "Testing" or "IntegrationTest",
+                "Demo data is allowed only in Development or automated-test environments.")
+            .ValidateOnStart();
+        services.AddScoped<IDemoSeedRepository, MongoDemoSeedRepository>();
+        services.AddScoped<DemoDataSeeder>();
+        services.Replace(ServiceDescriptor.Scoped<IDemoDataSeeder>(provider =>
+            provider.GetRequiredService<IOptions<DemoDataOptions>>().Value.Enabled
+                ? provider.GetRequiredService<DemoDataSeeder>() : new DisabledDemoDataSeeder()));
+        return services;
+    }
+
+    public static IServiceCollection AddDeterministicHistoricalRates(this IServiceCollection services, string fixtureJson)
+    {
+        // Parse at composition time so malformed/version-mismatched fixtures fail startup.
+        _ = new DeterministicRateFixture(fixtureJson);
+        services.Replace(ServiceDescriptor.Singleton<IHistoricalExchangeRateProvider>(provider =>
+            new DeterministicHistoricalRateProvider(new DeterministicRateOptions { FixtureJson = fixtureJson },
+                provider.GetRequiredService<TimeProvider>())));
+        return services;
+    }
+
     private static bool IsAllowedAdminUrl(string value, bool allowDevelopmentHttp) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttps || (allowDevelopmentHttp && uri.Scheme == Uri.UriSchemeHttp))
@@ -135,4 +175,3 @@ public static class DependencyInjection
         }
     }
 }
-

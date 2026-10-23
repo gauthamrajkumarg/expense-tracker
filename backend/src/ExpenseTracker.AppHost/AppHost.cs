@@ -55,6 +55,7 @@ var discovery = ReferenceExpression.Create($"{keycloak.GetEndpoint("http")}/real
 #pragma warning disable ASPIREPROBES001
 var api = builder.AddProject<Projects.ExpenseTracker_Api>("api")
     .WithEnvironment("OTEL_SERVICE_NAME", "expense-tracker-api")
+    .WithEnvironment("DemoData__Enabled", builder.Configuration["DemoData:Enabled"] ?? "false")
     .WithHttpEndpoint(port: 5000, name: "http")
     .WithReferenceRelationship(database.Resource)
     .WithEnvironment("MongoDb__ConnectionString", ReferenceExpression.Create($"{database.Resource.ConnectionStringExpression}&replicaSet=rs0&directConnection=true"))

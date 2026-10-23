@@ -177,10 +177,12 @@ Implemented ledger collections include:
 - bank/cash financial accounts
 - categories
 - transactions
+- historical exchange-rate cache entries, transaction normalization snapshots, pinned recalculation operations and continuations
+- exact-owner, versioned synthetic demo markers when privately enabled
 
 ### Financial ledger and its write boundary
 
-The implemented ledger owns user profiles, bank/cash accounts, categories and account-linked transactions. Budgets, conversion, imports and recurring analysis remain future capabilities. Each repository read/write takes the authenticated `UserIdentity` `(issuer, subject)`; owner filters accompany resource IDs. System default categories are shared read-only references. Personal categories and accounts must be owned and compatible with the transaction type and currency. Archived references are retained for history but unavailable for new writes.
+The implemented ledger owns user profiles, bank/cash accounts, categories, account-linked transactions and historical normalization snapshots. Budgets, imports and recurring analysis remain future capabilities. Each repository read/write takes the authenticated `UserIdentity` `(issuer, subject)`; owner filters accompany resource IDs. System default categories are shared read-only references. Personal categories and accounts must be owned and compatible with the transaction type and currency. Archived references are retained for history but unavailable for new writes.
 
 Domain value objects enforce positive transaction amounts, supported currencies and calendar dates. Transport money remains invariant decimal strings; display does not use floating-point arithmetic. An account determines transaction currency. Home currency does not convert balances, and the workspace does not sum different currencies. Updates/deletes carry expected versions and return conflict responses rather than silently overwriting concurrent changes. Deletion is soft; listing uses bounded stable cursor pagination.
 
@@ -213,6 +215,14 @@ The interpreter interface is the future local-model seam: a later implementation
 The Playwright gate runs the production standalone app with synthetic interception at the generated-client HTTP boundary. It checks six supported widths, 1280px-at-400%-equivalent and 200%-equivalent reflow viewports, text scaling, keyboard flows and automated WCAG checks. This complements backend isolation/concurrency tests and real provider smoke rather than replacing them.
 
 Every user-owned record uses the immutable authenticated `(issuer, subject)` identity. Email and username are not ownership keys. Repository queries must scope by that identity so object identifiers alone never grant access. The browser uses an opaque HttpOnly cookie; its server-only BFF attaches a validated bearer to the protected API. Expo uses a public client with system-browser S256 PKCE and refresh-only SecureStore. Global logout revokes Keycloak before indexed Redis sessions; issued access tokens remain valid until natural expiry, capped at 15 minutes.
+
+### Historical normalization
+
+Normalization is an Application use case behind exchange-rate provider/cache and snapshot-repository interfaces. It reads the original transaction and the owner's home currency, then appends a separate MongoDB snapshot; it never changes the source transaction. Rates mean target-currency units per one source-currency unit. Decimal strings, the supported-currency minor-unit map, and one midpoint-to-even rounding step avoid browser floating-point conversion. Snapshots retain the original and normalized amounts, rate, provider, data-set version, effective date and optional timestamp, retrieval/creation times, derivation, status, reason, and rounding rule.
+
+Development and test environments register the validated `v1` deterministic fixture provider. Exact date and currency-pair lookup may derive an inverse available rate, but never selects a nearby or current date. The Mongo rate cache keys provider, data-set version, pair and date; unavailable provider results are not cached. Production and other environments register an unavailable provider, with no live market request or Redis rate cache. A future live adapter needs a separate design for credentials, timeout, retry/backoff and circuit policy. The current boundary handles cancellation and provider failure without changing the original ledger.
+
+Each snapshot and recalculation operation is keyed to the exact authenticated issuer and subject. An operation UUID pins the target home currency; opaque continuations identify saved page positions. Replaying a page uses the same UUID and incoming cursor, so an interrupted client can recover without duplicating snapshots. A version-gated current read excludes snapshots for an edited or deleted transaction. When the user's home currency changes, the latest current-version snapshot can remain visible with `basisChanged=true` until explicit recalculation. The API returns original transactions even when normalization is unavailable or its best-effort write fails. See the [runbook](runbooks/currency-normalization.md) for HTTP and operational details.
 
 ## Configuration
 

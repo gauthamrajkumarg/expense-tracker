@@ -228,5 +228,30 @@ class PlatformContractTests(unittest.TestCase):
         self.assertRegex(connection, r"\$\{MONGO_ROOT_PASSWORD")
 
 
+class DemoComposeContractTests(unittest.TestCase):
+    def test_private_opt_in_is_exposed_only_to_api(self):
+        services = json.loads((ROOT / "compose.yaml").read_text(encoding="utf-8"))["services"]
+        self.assertEqual("${DEMO_DATA_ENABLED:-false}", services["api"]["environment"].get("DemoData__Enabled"))
+        for name, service in services.items():
+            if name != "api":
+                self.assertFalse(any("DEMO" in key.upper() for key in service.get("environment", {})))
+            self.assertFalse(any(key.startswith("NEXT_PUBLIC_") and "DEMO" in key.upper() for key in service.get("environment", {})))
+
+    def test_rendered_default_and_explicit_opt_in(self):
+        if not shutil.which("docker"):
+            self.skipTest("Docker unavailable locally; source contract checked separately")
+        for flag, expected in [(None, "false"), ("true", "true")]:
+            environment = dict(os.environ)
+            environment.pop("DEMO_DATA_ENABLED", None)
+            if flag is not None:
+                environment["DEMO_DATA_ENABLED"] = flag
+            result = subprocess.run(["docker", "compose", "--file", str(ROOT / "compose.yaml"),
+                                     "--env-file", str(ROOT / ".env.example"), "config", "--format", "json"],
+                                    cwd=ROOT, env=environment, capture_output=True, text=True, check=True)
+            services = json.loads(result.stdout)["services"]
+            self.assertEqual(expected, services["api"]["environment"]["DemoData__Enabled"])
+            self.assertFalse(any("DEMO" in key.upper() for key in services["web"]["environment"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,23 +4,19 @@ export function FinancialAmount({
   currency,
   direction,
   className,
+  label,
 }: {
   amount: string;
   currency: string;
   direction: "income" | "expense" | "neutral";
   className?: string;
+  label?: string;
 }) {
   const sign =
     direction === "income" ? "+" : direction === "expense" ? "−" : "";
-  const label =
-    direction === "income"
-      ? "Income"
-      : direction === "expense"
-        ? "Expense"
-        : "Amount";
   return (
     <span
-      aria-label={`${label}: ${currency} ${amount}`}
+      aria-label={`${label ?? (direction === "income" ? "Income" : direction === "expense" ? "Expense" : "Amount")}: ${currency} ${amount}`}
       className={cn(
         "financial-number font-semibold",
         direction === "income" && "text-positive",

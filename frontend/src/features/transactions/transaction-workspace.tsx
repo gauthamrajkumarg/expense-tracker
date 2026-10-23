@@ -15,15 +15,18 @@ import { transactionApi } from "./adapter";
 import { TransactionFilters, useTransactionUrl } from "./transaction-filters";
 import { TransactionForm } from "./transaction-form";
 import { TransactionList } from "./transaction-list";
+import { RecalculationPanel } from "./recalculation-panel";
 import { QuickEntry } from "./quick-entry";
 import { LedgerSummaries } from "./ledger-summaries";
 import type { NewTransaction, Transaction, TransactionPage } from "./types";
 export function TransactionWorkspace({
   revision = 0,
   ownerId,
+  homeCurrency = "",
 }: {
   revision?: number;
   ownerId?: string;
+  homeCurrency?: string;
 }) {
   const { search, query, navigate } = useTransactionUrl();
   const [references, setReferences] = useState<{
@@ -349,6 +352,14 @@ export function TransactionWorkspace({
           refresh("Transaction saved.");
         }}
       />
+      {homeCurrency && (
+        <RecalculationPanel
+          key={ownerId}
+          ownerId={ownerId}
+          homeCurrency={homeCurrency}
+          onRefresh={() => refresh("Normalized ledger refreshed.")}
+        />
+      )}
       {recoveryError && <FormSummary>{recoveryError}</FormSummary>}
       {unresolvedCreate && (
         <section
@@ -450,6 +461,7 @@ export function TransactionWorkspace({
         <>
           <TransactionList
             transactions={page.items}
+            homeCurrency={homeCurrency}
             {...references}
             onEdit={openEditor}
             onDelete={(transaction, button) => {

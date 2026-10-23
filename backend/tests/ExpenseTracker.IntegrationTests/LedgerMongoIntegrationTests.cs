@@ -8,6 +8,7 @@ using ExpenseTracker.Domain.Common;
 using ExpenseTracker.Domain.Transactions;
 using ExpenseTracker.Infrastructure.Persistence.Ledger;
 using ExpenseTracker.Infrastructure.Persistence.Profiles;
+using ExpenseTracker.Testing;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
@@ -72,7 +73,7 @@ public sealed class LedgerMongoIntegrationTests
         await using var fixture = await Fixture.Create(); var scope = fixture.Scope(); var (account, category) = await scope.References();
         var command = Command(account, category);
         var service = new TransactionService(scope.Repository, scope.AccountRepository, scope.CategoryRepository,
-            new LostCommitResultCoordinator(scope.Writes), TimeProvider.System);
+            new LostCommitResultCoordinator(scope.Writes), TimeProvider.System, new UnavailableNormalizationAccess());
         var recovered = await service.CreateAsync(Owner, command, default);
         Assert.Equal(recovered, await fixture.Scope().Transactions.CreateAsync(Owner, command, default));
         Assert.Equal(1, await fixture.Database.GetCollection<BsonDocument>("transactions").CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
@@ -303,9 +304,9 @@ public sealed class LedgerMongoIntegrationTests
             var indexes = new LedgerIndexes(database); var session = new MongoLedgerSession();
             Writes = new(client, indexes, session); AccountRepository = new(database, indexes, session); CategoryRepository = new(database, indexes, session);
             Repository = new(database, indexes, session); Accounts = new(AccountRepository, TimeProvider.System, Writes);
-            Categories = new(CategoryRepository, Repository, TimeProvider.System, Writes); Transactions = TransactionService(Repository); Queries = new(Repository);
+            Categories = new(CategoryRepository, Repository, TimeProvider.System, Writes); Transactions = TransactionService(Repository); Queries = new(Repository, new UnavailableNormalizationAccess());
         }
-        public TransactionService TransactionService(ITransactionRepository repository) => new(repository, AccountRepository, CategoryRepository, Writes, TimeProvider.System);
+        public TransactionService TransactionService(ITransactionRepository repository) => new(repository, AccountRepository, CategoryRepository, Writes, TimeProvider.System, new UnavailableNormalizationAccess());
         public async Task<(Guid, Guid)> References()
         {
             var account = await Accounts.CreateAsync(Owner, new("Wallet", "cash", "THB", "0"), default);

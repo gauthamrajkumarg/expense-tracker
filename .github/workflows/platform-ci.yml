@@ -134,7 +134,7 @@ jobs:
             --env LEDGER_LIVE_TESTS=1 --env LEDGER_MONGO_CONNECTION_STRING \
             --env DOTNET_CLI_HOME=/tmp --env NUGET_PACKAGES=/tmp/nuget \
             mcr.microsoft.com/dotnet/sdk:10.0.401-noble \
-            dotnet test tests/ExpenseTracker.IntegrationTests --filter FullyQualifiedName~LedgerMongoIntegrationTests
+            dotnet test tests/ExpenseTracker.IntegrationTests --filter 'FullyQualifiedName~LedgerMongoIntegrationTests|FullyQualifiedName~ExchangeRateMongoIntegrationTests|FullyQualifiedName~TransactionNormalizationMongoTests|FullyQualifiedName~DemoDataMongoTests'
       - name: Capture Compose status on failure
         if: failure()
         shell: bash
