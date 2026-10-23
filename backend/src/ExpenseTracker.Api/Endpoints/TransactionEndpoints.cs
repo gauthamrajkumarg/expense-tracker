@@ -37,10 +37,13 @@ public static class TransactionEndpoints
                 var owner = currentUser.RequireIdentity();
                 var page = await queries.ListAsync(owner, new(accountId, categoryId, transactionType, currency, ParseDate(from, "from"), ParseDate(to, "to"), query),
                     cursor is null ? null : TransactionCursor.Decode(cursor), limit, cancellationToken);
-                var items = new List<TransactionResponse>();
-                foreach (var transaction in page.Items)
-                    items.Add(await Response(owner, transaction, queries, cancellationToken));
-                return Results.Ok(new TransactionPageResponse(items.ToArray(), page.NextCursor));
+                var items = new TransactionResponse[page.Items.Count];
+                // GET enrichment uses independent reads, without a ledger write session.
+                // Bound concurrent database work and retain the repository's page order.
+                await Parallel.ForEachAsync(Enumerable.Range(0, items.Length),
+                    new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancellationToken },
+                    async (index, token) => items[index] = await Response(owner, page.Items[index], queries, token));
+                return Results.Ok(new TransactionPageResponse(items, page.NextCursor));
             }))
             .WithLedgerContract<TransactionPageResponse>("ListTransactions");
         group.MapGet("/{transactionId:guid}", (Guid transactionId, ICurrentUser currentUser, TransactionService service,
