@@ -143,12 +143,19 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
                     issues.RemoveAll(x => x.Field is "date" or "amount" or "currency" or "merchant");
                 }
                 var categoryId = correction.CategoryId ?? current.CategoryId;
+                var regenerated = correction.Financial is null && current.Preview.Proposal is null && proposal is not null;
+                if (regenerated && correction.CategoryId is null)
+                {
+                    categoryId = await ResolveRegeneratedCategory(owner, draft.Mapping, current, proposal!, token);
+                    issues.RemoveAll(x => x.Field == "category");
+                    if (categoryId is null) issues.Add(new("category_unresolved", "category"));
+                }
                 if (proposal is not null)
                 {
-                    categoryId ??= proposal.TransactionType == "income" ? draft.Mapping.IncomeCategoryId : draft.Mapping.ExpenseCategoryId;
+                    if (!regenerated) categoryId ??= proposal.TransactionType == "income" ? draft.Mapping.IncomeCategoryId : draft.Mapping.ExpenseCategoryId;
                     if (correction.Financial is not null && correction.CategoryId is null && current.Preview.Proposal?.TransactionType != proposal.TransactionType)
                         categoryId = proposal.TransactionType == "income" ? draft.Mapping.IncomeCategoryId : draft.Mapping.ExpenseCategoryId;
-                    await RequireCategory(owner, categoryId.Value, proposal.TransactionType, token);
+                    if (categoryId.HasValue) await RequireCategory(owner, categoryId.Value, proposal.TransactionType, token);
                     if (correction.CategoryId.HasValue) issues.RemoveAll(x => x.Field == "category");
                 }
                 if (correction.Note is not null) issues.RemoveAll(x => x.Field == "note");
@@ -256,6 +263,25 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
         var category = await categories.FindAsync(owner, id, ct) ?? throw new LedgerNotFoundException();
         if (category.IsArchived || category.Type != type) throw Invalid("categoryId");
     }
+    private async Task<Guid?> ResolveRegeneratedCategory(UserIdentity owner, PreviewStatementCommand mapping,
+        ImportStoredRow current, ImportFinancialData financial, CancellationToken ct)
+    {
+        if (current.CategoryId is { } selectedId)
+        {
+            var selected = await categories.FindAsync(owner, selectedId, ct) ?? throw new LedgerNotFoundException();
+            if (selected.Type == financial.TransactionType) return selectedId;
+        }
+        if (mapping.Mapping.CategoryColumn.HasValue)
+        {
+            var available = await categories.ListAsync(owner, financial.TransactionType, false, ct);
+            var matching = available.Where(x => !x.IsArchived && x.Type == financial.TransactionType
+                && string.Equals(x.Name, current.Preview.Original.Category, StringComparison.Ordinal)).ToArray();
+            if (matching.Length == 1) return matching[0].Id;
+            if (!mapping.AcknowledgeDefaultCategory) return null;
+        }
+        return financial.TransactionType == "income" ? mapping.IncomeCategoryId : mapping.ExpenseCategoryId;
+    }
+
     private static ImportFinancialData? ParseOriginalFinancial(ImportOriginalFields original, ImportMapping mapping, string currency)
     {
         // Reparse the retained financial source fields independently of repaired note validation.

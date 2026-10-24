@@ -186,12 +186,56 @@ public sealed class ImportPreparationTests
             Assert.Equal(new DateOnly(2026, 10, 1), frozen.Command.OccurredOn); Assert.Equal("12", frozen.Command.Amount);
         }
     }
+    [Theory]
+    [InlineData(null, false, false, false)]
+    [InlineData("Income", false, false, false)]
+    [InlineData("Unknown", false, false, true)]
+    [InlineData("Unknown", true, false, false)]
+    [InlineData("Unknown", false, true, false)]
+    public async Task Note_only_income_repair_resolves_categories_for_regenerated_direction_and_requires_unknown_category_acknowledgement(
+        string? sourceCategory, bool acknowledgeDefault, bool explicitCategory, bool unresolved)
+    {
+        var f = await Fixture.Create(); var originalNote = new string('n', 1001);
+        var selected = Category.Create(OwnerKey.Create(Owner.Issuer, Owner.Subject), "Selected income", "income", f.Clock.Now);
+        await f.Categories.CreateAsync(Owner, selected, default);
+        var csv = $"date,amount,note,category\n2026-10-01,12,{originalNote},{sourceCategory}\n";
+        var draft = await f.Service.CreateUploadAsync(Owner, f.Upload(csv), default);
+        var mapping = f.Mapping(1) with { Mapping = f.Mapping(1).Mapping with { NoteColumn = 2, CategoryColumn = sourceCategory is null ? null : 3 }, AcknowledgeDefaultCategory = acknowledgeDefault };
+        await f.Service.PreviewAsync(Owner, draft.Id, mapping, default);
+        var original = Assert.Single(f.Store.Rows[draft.Id]);
+        await f.Service.CorrectAsync(Owner, draft.Id, new(2, [new(1, CategoryId: explicitCategory ? selected.Id : null, Note: "fixed")]), default);
+        var row = Assert.Single((await f.Service.ListRowsAsync(Owner, draft.Id, null, 50, default)).Rows);
+        Assert.Equal(original.Preview.Original, row.Original); Assert.Equal(original.SourceIdentityKey, Assert.Single(f.Store.Rows[draft.Id]).SourceIdentityKey);
+        Assert.Equal("income", row.Proposal!.TransactionType); Assert.Equal(12m, row.Proposal.Amount);
+        if (unresolved)
+        {
+            Assert.Equal("category_unresolved", Assert.Single(row.Issues).Code);
+            await Assert.ThrowsAsync<DomainValidationException>(() => f.Service.FreezeAsync(Owner, draft.Id, 3, default));
+        }
+        else
+        {
+            Assert.Empty(row.Issues);
+            if (explicitCategory)
+                await f.Service.CorrectAsync(Owner, draft.Id, new(3, [new(1, Note: "fixed again")]), default);
+            var frozen = Assert.Single((await f.Service.FreezeAsync(Owner, draft.Id, explicitCategory ? 4 : 3, default)).Rows);
+            Assert.Equal(explicitCategory ? selected.Id : f.Income, frozen.Command.CategoryId);
+            Assert.Equal("income", frozen.Command.TransactionType);
+        }
+    }
+    [Fact]
+    public async Task Note_repair_does_not_accept_explicit_category_of_wrong_regenerated_type()
+    {
+        var f = await Fixture.Create();
+        var draft = await f.Service.CreateUploadAsync(Owner, f.Upload("date,amount,note\n2026-10-01,12," + new string('n', 1001) + "\n"), default);
+        await f.Service.PreviewAsync(Owner, draft.Id, f.Mapping(1) with { Mapping = f.Mapping(1).Mapping with { NoteColumn = 2 } }, default);
+        await Assert.ThrowsAsync<DomainValidationException>(() => f.Service.CorrectAsync(Owner, draft.Id, new(2, [new(1, CategoryId: f.Expense, Note: "fixed")]), default));
+    }
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 10, 24, 0, 0, 0, TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => Now;
     }
-    private sealed record Fixture(ImportPreparationService Service, Store Store, Clock Clock, Guid Account, Guid Source, Guid Income, Guid Expense)
+    private sealed record Fixture(ImportPreparationService Service, Store Store, Clock Clock, Guid Account, Guid Source, Guid Income, Guid Expense, InMemoryCategoryRepository Categories)
     {
         public UploadStatementCommand Upload(string csv = "date,amount\n2026-10-01,-12\n") => new(Guid.NewGuid(), Source, Account, "statement.csv", Convert.ToBase64String(Encoding.UTF8.GetBytes(csv)));
         public PreviewStatementCommand Mapping(long version) => new(version, new(0, "yyyy-MM-dd", ImportNumberConvention.InvariantDecimal, ImportAmountMode.SignedPositiveIncome, AmountColumn: 1), Income, Expense);
@@ -203,7 +247,7 @@ public sealed class ImportPreparationTests
             var expense = Category.Create(OwnerKey.Create(Owner.Issuer, Owner.Subject), "Food", "expense", clock.Now);
             await accounts.CreateAsync(Owner, account, default); await categories.CreateAsync(Owner, income, default); await categories.CreateAsync(Owner, expense, default);
             store.Source = new(Guid.NewGuid(), account.Id, "Bank", 1);
-            return new(new(store, store, store, accounts, categories, new InMemoryLedgerWriteCoordinator(), clock), store, clock, account.Id, store.Source.Id, income.Id, expense.Id);
+            return new(new(store, store, store, accounts, categories, new InMemoryLedgerWriteCoordinator(), clock), store, clock, account.Id, store.Source.Id, income.Id, expense.Id, categories);
         }
     }
     private sealed class Store : IImportPreparationRepository, IImportSourceRepository, IImportDuplicateReader
