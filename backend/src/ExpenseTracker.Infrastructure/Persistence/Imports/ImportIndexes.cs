@@ -23,6 +23,9 @@ internal static class ImportIndexes
             Index("import_draft_owner_quota", Owner.Ascending("confirmed").Ascending("canceled").Ascending("expiresAt")), Ttl("import_draft_tombstone_expiry", "purgeAt")]);
         yield return ("importPreviewRows", [Index("import_row_owner_draft_number", Owner.Ascending("draftId").Ascending("rowNumber"), true), Ttl("import_row_expiry", "expiresAt")]);
         yield return ("importOwnerState", [Index("import_owner_state", Owner, true)]);
+        yield return ("importJobs", [Index("import_job_owner_id", Owner.Ascending("_id"))]);
+        yield return ("importJobRows", [Index("import_job_row_owner_number", Owner.Ascending("jobId").Ascending("rowNumber"), true)]);
+        yield return ("importResults", [Index("import_result_owner_number", Owner.Ascending("jobId").Ascending("rowNumber"), true)]);
         var sourceScope = Owner.Ascending("accountId").Ascending("sourceId");
         yield return ("importClaims", [Index("import_claim_owner_account_source_key", sourceScope.Ascending("sourceIdentityKey"), true),
             Index("import_claim_owner_account_source_fingerprint", sourceScope.Ascending("financialFingerprint").Ascending("transactionId"))]);

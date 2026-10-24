@@ -289,10 +289,15 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
         var cells = new[] { original.Date, original.Amount ?? "", original.Debit ?? "", original.Credit ?? "", original.Currency ?? "", original.Merchant ?? "" };
         var financialMapping = mapping with
         {
-            DateColumn = 0, AmountColumn = mapping.AmountColumn.HasValue ? 1 : null,
-            DebitColumn = mapping.DebitColumn.HasValue ? 2 : null, CreditColumn = mapping.CreditColumn.HasValue ? 3 : null,
-            CurrencyColumn = mapping.CurrencyColumn.HasValue ? 4 : null, MerchantColumn = mapping.MerchantColumn.HasValue ? 5 : null,
-            CategoryColumn = null, ExternalIdColumn = null, NoteColumn = null
+            DateColumn = 0,
+            AmountColumn = mapping.AmountColumn.HasValue ? 1 : null,
+            DebitColumn = mapping.DebitColumn.HasValue ? 2 : null,
+            CreditColumn = mapping.CreditColumn.HasValue ? 3 : null,
+            CurrencyColumn = mapping.CurrencyColumn.HasValue ? 4 : null,
+            MerchantColumn = mapping.MerchantColumn.HasValue ? 5 : null,
+            CategoryColumn = null,
+            ExternalIdColumn = null,
+            NoteColumn = null
         };
         return ImportRowParser.Parse(new(new string[6], [new(1, cells)], []), financialMapping, currency)[0].Financial;
     }

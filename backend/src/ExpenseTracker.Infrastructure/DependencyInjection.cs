@@ -77,6 +77,9 @@ public static class DependencyInjection
         services.AddScoped<FinancialAccountService>();
         services.AddScoped<CategoryService>();
         services.AddScoped<TransactionService>();
+        services.AddScoped<TransactionCreationCore>();
+        services.AddScoped<IImportExecutionRepository, MongoImportExecutionRepository>();
+        services.AddScoped<IImportRowCommitter, ImportRowCommitter>();
         services.AddScoped<ITransactionNormalizationRepository, MongoTransactionNormalizationRepository>();
         services.AddScoped<TransactionNormalizationService>();
         services.AddScoped<ITransactionNormalizationAccess>(provider => provider.GetRequiredService<TransactionNormalizationService>());
