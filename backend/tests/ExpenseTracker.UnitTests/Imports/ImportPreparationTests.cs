@@ -156,6 +156,36 @@ public sealed class ImportPreparationTests
         if (changed) await Assert.ThrowsAsync<DomainValidationException>(() => f.Service.FreezeAsync(Owner, draft.Id, 2, default));
         else Assert.Single((await f.Service.FreezeAsync(Owner, draft.Id, 2, default)).Rows);
     }
+    [Theory]
+    [InlineData("2026-10-01", false)]
+    [InlineData("invalid-date", true)]
+    public async Task Note_only_correction_regenerates_financial_proposal_and_preserves_remaining_financial_errors(string date, bool invalidFinancial)
+    {
+        var f = await Fixture.Create(); var originalNote = new string('n', 1001);
+        var draft = await f.Service.CreateUploadAsync(Owner, f.Upload($"date,amount,note\n{date},-12,{originalNote}\n"), default);
+        var mapping = f.Mapping(1) with { Mapping = f.Mapping(1).Mapping with { NoteColumn = 2 } };
+        await f.Service.PreviewAsync(Owner, draft.Id, mapping, default);
+        var original = Assert.Single((await f.Service.ListRowsAsync(Owner, draft.Id, null, 50, default)).Rows);
+        Assert.Null(original.Proposal);
+        var sourceKey = Assert.Single(f.Store.Rows[draft.Id]).SourceIdentityKey;
+        var corrected = await f.Service.CorrectAsync(Owner, draft.Id, new(2, [new(1, Note: "fixed")]), default);
+        var row = Assert.Single((await f.Service.ListRowsAsync(Owner, draft.Id, null, 50, default)).Rows);
+        Assert.Equal(original.Original, row.Original); Assert.Equal(sourceKey, Assert.Single(f.Store.Rows[draft.Id]).SourceIdentityKey);
+        Assert.True(row.CorrectionApplied); Assert.DoesNotContain(row.Issues, issue => issue.Code == "note_invalid");
+        if (invalidFinancial)
+        {
+            Assert.Equal(1, corrected.IssueCount); Assert.Null(row.Proposal);
+            Assert.Equal("date_invalid", Assert.Single(row.Issues).Code);
+            await Assert.ThrowsAsync<DomainValidationException>(() => f.Service.FreezeAsync(Owner, draft.Id, 3, default));
+        }
+        else
+        {
+            Assert.Equal(0, corrected.IssueCount); Assert.NotNull(row.Proposal); Assert.Equal(12m, row.Proposal.Amount);
+            var frozen = Assert.Single((await f.Service.FreezeAsync(Owner, draft.Id, 3, default)).Rows);
+            Assert.Equal("fixed", frozen.Command.Note); Assert.Equal(originalNote, frozen.Original.Note);
+            Assert.Equal(new DateOnly(2026, 10, 1), frozen.Command.OccurredOn); Assert.Equal("12", frozen.Command.Amount);
+        }
+    }
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 10, 24, 0, 0, 0, TimeSpan.Zero);

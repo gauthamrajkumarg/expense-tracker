@@ -132,6 +132,10 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
                 var index = rows.FindIndex(x => x.Preview.RowNumber == correction.RowNumber);
                 if (index < 0 || !Enum.IsDefined(correction.DuplicateDecision)) throw Invalid("rows");
                 var current = rows[index]; var proposal = correction.Financial ?? current.Preview.Proposal;
+                var note = correction.Note ?? current.Note;
+                if (note?.Length > 1000) throw Invalid("note");
+                if (proposal is null && correction.Note is not null)
+                    proposal = ParseOriginalFinancial(current.Preview.Original, draft.Mapping.Mapping, account.Currency.Value);
                 var issues = current.Preview.Issues.ToList();
                 if (correction.Financial is not null)
                 {
@@ -147,8 +151,6 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
                     await RequireCategory(owner, categoryId.Value, proposal.TransactionType, token);
                     if (correction.CategoryId.HasValue) issues.RemoveAll(x => x.Field == "category");
                 }
-                var note = correction.Note ?? current.Note;
-                if (note?.Length > 1000) throw Invalid("note");
                 if (correction.Note is not null) issues.RemoveAll(x => x.Field == "note");
                 var fingerprint = proposal is null ? null : ImportIdentityV1.FinancialFingerprint(proposal);
                 var baseline = current.Preview.CandidateBaseline;
@@ -253,6 +255,20 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
     {
         var category = await categories.FindAsync(owner, id, ct) ?? throw new LedgerNotFoundException();
         if (category.IsArchived || category.Type != type) throw Invalid("categoryId");
+    }
+    private static ImportFinancialData? ParseOriginalFinancial(ImportOriginalFields original, ImportMapping mapping, string currency)
+    {
+        // Reparse the retained financial source fields independently of repaired note validation.
+        // Remap to separate columns so overlapping source mappings cannot overwrite provenance.
+        var cells = new[] { original.Date, original.Amount ?? "", original.Debit ?? "", original.Credit ?? "", original.Currency ?? "", original.Merchant ?? "" };
+        var financialMapping = mapping with
+        {
+            DateColumn = 0, AmountColumn = mapping.AmountColumn.HasValue ? 1 : null,
+            DebitColumn = mapping.DebitColumn.HasValue ? 2 : null, CreditColumn = mapping.CreditColumn.HasValue ? 3 : null,
+            CurrencyColumn = mapping.CurrencyColumn.HasValue ? 4 : null, MerchantColumn = mapping.MerchantColumn.HasValue ? 5 : null,
+            CategoryColumn = null, ExternalIdColumn = null, NoteColumn = null
+        };
+        return ImportRowParser.Parse(new(new string[6], [new(1, cells)], []), financialMapping, currency)[0].Financial;
     }
     private async Task<List<ImportStoredRow>> Baselines(UserIdentity owner, ImportDraftData draft, List<ImportStoredRow> rows, CancellationToken ct)
     {
