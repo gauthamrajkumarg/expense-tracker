@@ -1,7 +1,7 @@
 # Sprint 4 — Generic CSV statement import design
 
 Date: 2026-10-24
-Status: proposed; awaiting user approval after builder check
+Status: approved by user on 2026-10-24; implementation plan awaiting execution review
 Branch: codex/sprint4-statement-import
 Baseline: develop at 8879d608e400f62f714c7dbad75241544b1162ae
 Stories: #12 (preview and mapping, 3 points), #25 (safe execution and audit, 5 points)
