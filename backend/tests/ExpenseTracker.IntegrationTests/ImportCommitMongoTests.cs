@@ -109,6 +109,22 @@ public sealed class ImportCommitMongoTests
         Assert.Equal(1, await f.Count("transactions")); Assert.Equal(1, await f.Count("transactionCreateReceipts")); Assert.Equal(1, await f.Count("importClaims"));
     }
     [LiveLedgerFact]
+    public async Task Concurrent_same_identity_different_content_records_conflict_without_a_second_original()
+    {
+        await using var f = await Fixture.Create(); var first = await f.Seed(); var second = await f.Seed(fingerprint: "different");
+        var barrier = new AsyncBarrier();
+        var results = await Task.WhenAll(f.Commit(first, 1, barrier: barrier), f.Commit(second, 1, barrier: barrier));
+        Assert.Single(results, x => x.Outcome == ImportRowOutcome.Accepted);
+        Assert.Single(results, x => x.Outcome == ImportRowOutcome.Rejected && x.ReasonCode == "source_identity_conflict");
+        foreach (var name in new[] { "transactions", "transactionCreateReceipts", "importClaims" }) Assert.Equal(1, await f.Count(name));
+        Assert.Equal(2, await f.Count("importResults"));
+        foreach (var lease in new[] { first, second })
+        {
+            var job = await f.Job(lease); Assert.Equal(1, job["pending"].AsInt32);
+            Assert.Equal(1, job["accepted"].AsInt32 + job["rejected"].AsInt32); Assert.Equal(0, job["duplicate"].AsInt32);
+        }
+    }
+    [LiveLedgerFact]
     public async Task Concurrent_unreviewed_external_fingerprint_match_rejects_the_losing_distinct_identity()
     {
         await using var f = await Fixture.Create(); var first = await f.Seed(); var second = await f.Seed(key: "distinct");
