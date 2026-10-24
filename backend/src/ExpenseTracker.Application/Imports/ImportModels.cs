@@ -10,6 +10,8 @@ public enum ImportJobState { Pending, Running, Completed, Failed }
 public enum ImportRowOutcome { Pending, Accepted, Duplicate, Rejected }
 public enum ImportDuplicateDecision { Unreviewed, Keep, Skip }
 
+public sealed record ImportHardIdentityMatch(string FinancialFingerprint, Guid TransactionId);
+public sealed record ImportIdentityReview(string Code, Guid TransactionId);
 public sealed record ImportSourceView(Guid Id, Guid AccountId, string Label, long Version);
 public sealed record ImportMappingProfileView(Guid Id, Guid SourceId, Guid AccountId, string Label, ImportMapping Mapping, long Version);
 public sealed record ImportDraftView(Guid Id, Guid SourceId, Guid AccountId, ImportDraftState State, long Version,
@@ -17,7 +19,7 @@ public sealed record ImportDraftView(Guid Id, Guid SourceId, Guid AccountId, Imp
 public sealed record ImportCandidateBaseline(long FingerprintRevision, ImmutableArray<Guid> CandidateTransactionIds);
 public sealed record ImportPreviewRow(int RowNumber, ImportOriginalFields Original, ImportFinancialData? Proposal,
     ImmutableArray<ImportRowIssue> Issues, bool CorrectionApplied, bool Excluded,
-    ImportDuplicateDecision DuplicateDecision, ImportCandidateBaseline CandidateBaseline);
+    ImportDuplicateDecision DuplicateDecision, ImportCandidateBaseline CandidateBaseline, ImportIdentityReview? IdentityReview = null);
 public sealed record ImportRowPage(Guid DraftId, long Version, ImmutableArray<ImportPreviewRow> Rows, string? Continuation);
 public sealed record ImportPreparedRow(int RowNumber, Guid OperationId, string SourceIdentityKey, string FinancialFingerprint,
     ImportCandidateBaseline CandidateBaseline, CreateTransactionCommand Command, ImportOriginalFields Original,

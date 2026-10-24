@@ -1,3 +1,5 @@
+using ExpenseTracker.Application.Imports;
+using ExpenseTracker.Infrastructure.Persistence.Imports;
 using ExpenseTracker.Application.DemoData;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Application.Accounts;
@@ -66,6 +68,12 @@ public static class DependencyInjection
         services.AddScoped<ICategoryRepository, MongoCategoryRepository>();
         services.AddScoped<ITransactionRepository, MongoTransactionRepository>();
         services.AddScoped<ICategoryUsage>(provider => provider.GetRequiredService<ITransactionRepository>());
+        services.AddScoped<IImportSourceRepository, MongoImportSourceRepository>();
+        services.AddScoped<IImportPreparationRepository, MongoImportPreparationRepository>();
+        services.AddScoped<IImportDuplicateReader, MongoImportDuplicateReader>();
+        services.AddScoped<ImportSourceService>();
+        services.AddScoped<ImportPreparationService>();
+        services.AddScoped<IImportPreparationAccess>(provider => provider.GetRequiredService<ImportPreparationService>());
         services.AddScoped<FinancialAccountService>();
         services.AddScoped<CategoryService>();
         services.AddScoped<TransactionService>();
