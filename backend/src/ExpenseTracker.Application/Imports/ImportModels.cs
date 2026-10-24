@@ -14,12 +14,13 @@ public sealed record ImportHardIdentityMatch(string FinancialFingerprint, Guid T
 public sealed record ImportIdentityReview(string Code, Guid TransactionId);
 public sealed record ImportSourceView(Guid Id, Guid AccountId, string Label, long Version);
 public sealed record ImportMappingProfileView(Guid Id, Guid SourceId, Guid AccountId, string Label, ImportMapping Mapping, long Version);
+public sealed record ImportColumnView(int Index, string Header, string Label);
 public sealed record ImportDraftView(Guid Id, Guid SourceId, Guid AccountId, ImportDraftState State, long Version,
-    DateTimeOffset ExpiresAt, int RowCount, int IssueCount);
+    DateTimeOffset ExpiresAt, int RowCount, int IssueCount, ImmutableArray<ImportColumnView> Columns = default);
 public sealed record ImportCandidateBaseline(long FingerprintRevision, ImmutableArray<Guid> CandidateTransactionIds);
 public sealed record ImportPreviewRow(int RowNumber, ImportOriginalFields Original, ImportFinancialData? Proposal,
     ImmutableArray<ImportRowIssue> Issues, bool CorrectionApplied, bool Excluded,
-    ImportDuplicateDecision DuplicateDecision, ImportCandidateBaseline CandidateBaseline, ImportIdentityReview? IdentityReview = null);
+    ImportDuplicateDecision DuplicateDecision, ImportCandidateBaseline CandidateBaseline, ImportIdentityReview? IdentityReview = null, Guid? CategoryId = null, string? Note = null);
 public sealed record ImportRowPage(Guid DraftId, long Version, ImmutableArray<ImportPreviewRow> Rows, string? Continuation);
 public sealed record ImportPreparedRow(int RowNumber, Guid OperationId, string SourceIdentityKey, string FinancialFingerprint,
     ImportCandidateBaseline CandidateBaseline, CreateTransactionCommand Command, ImportOriginalFields Original,

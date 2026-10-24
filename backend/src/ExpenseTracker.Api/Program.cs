@@ -25,6 +25,7 @@ builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment
 builder.Services.AddAccountSessionRateLimiting();
 builder.Services.AddTransactionInterpretation();
 builder.Services.AddTransactionNormalizationRateLimiting();
+builder.Services.AddImportHttp();
 // Dedicated transport: no redirects, retries, credential logging or cached readiness.
 builder.Services.AddSingleton(services => new AuthenticationReadinessHealthCheck(
     new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
@@ -56,6 +57,7 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/profile")
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+app.UseImportHttp();
 
 if (app.Environment.IsDevelopment())
 {
@@ -69,6 +71,7 @@ app.MapFinancialAccountEndpoints();
 app.MapCategoryEndpoints();
 app.MapTransactionEndpoints();
 app.MapTransactionInterpretEndpoints();
+app.MapImportEndpoints();
 app.MapGet("/api/status", () => TypedResults.Ok(new ApiStatusResponse("ExpenseTracker.Api", "running")))
     .WithName("GetApiStatus")
     .Produces<ApiStatusResponse>(StatusCodes.Status200OK, "application/json");
@@ -90,4 +93,3 @@ internal sealed class MongoDbHealthCheck(IDataStoreReadiness dataStore) : IHealt
             : HealthCheckResult.Unhealthy();
     }
 }
-

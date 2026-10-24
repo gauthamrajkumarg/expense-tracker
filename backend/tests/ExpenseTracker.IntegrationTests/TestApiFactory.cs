@@ -36,14 +36,16 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
     private readonly Func<CancellationToken, Task<bool>> readiness;
     private readonly IReadOnlyDictionary<string, string?> configuration;
     private readonly string? rateFixture;
+    private readonly bool liveLedger;
 
     public TestApiFactory(
         Func<CancellationToken, Task<bool>>? readiness = null,
         IReadOnlyDictionary<string, string?>? configuration = null,
-        string? rateFixture = null)
+        string? rateFixture = null, bool liveLedger = false)
     {
         this.readiness = readiness ?? (_ => Task.FromResult(true));
         this.rateFixture = rateFixture;
+        this.liveLedger = liveLedger;
         this.configuration = configuration ?? new Dictionary<string, string?>
         {
             ["MongoDb:ConnectionString"] = "mongodb://localhost:27017",
@@ -72,23 +74,26 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             services.Configure<ImportOptions>(options => { options.WorkerCount = 0; options.CleanupEnabled = false; });
-            services.RemoveAll<IUserProfileRepository>();
-            services.AddSingleton<IUserProfileRepository>(new InMemoryUserProfileRepository());
-            services.RemoveAll<IFinancialAccountRepository>();
-            services.AddSingleton<IFinancialAccountRepository>(new InMemoryFinancialAccountRepository());
-            services.RemoveAll<ICategoryRepository>();
-            services.AddSingleton<ICategoryRepository>(new InMemoryCategoryRepository());
-            services.RemoveAll<ILedgerWriteCoordinator>();
-            services.AddSingleton<ILedgerWriteCoordinator, InMemoryLedgerWriteCoordinator>();
-            services.RemoveAll<ITransactionRepository>();
-            services.AddSingleton<ITransactionRepository, InMemoryTransactionRepository>();
-            services.RemoveAll<ITransactionNormalizationRepository>();
-            services.AddSingleton<ITransactionNormalizationRepository, InMemoryTransactionNormalizationRepository>();
-            services.RemoveAll<IExchangeRateCache>();
-            services.AddSingleton<IExchangeRateCache, TestRateCache>();
-            if (rateFixture is not null) services.AddDeterministicHistoricalRates(rateFixture);
-            services.RemoveAll<ICategoryUsage>();
-            services.AddSingleton<ICategoryUsage>(provider => provider.GetRequiredService<ITransactionRepository>());
+            if (!liveLedger)
+            {
+                services.RemoveAll<IUserProfileRepository>();
+                services.AddSingleton<IUserProfileRepository>(new InMemoryUserProfileRepository());
+                services.RemoveAll<IFinancialAccountRepository>();
+                services.AddSingleton<IFinancialAccountRepository>(new InMemoryFinancialAccountRepository());
+                services.RemoveAll<ICategoryRepository>();
+                services.AddSingleton<ICategoryRepository>(new InMemoryCategoryRepository());
+                services.RemoveAll<ILedgerWriteCoordinator>();
+                services.AddSingleton<ILedgerWriteCoordinator, InMemoryLedgerWriteCoordinator>();
+                services.RemoveAll<ITransactionRepository>();
+                services.AddSingleton<ITransactionRepository, InMemoryTransactionRepository>();
+                services.RemoveAll<ITransactionNormalizationRepository>();
+                services.AddSingleton<ITransactionNormalizationRepository, InMemoryTransactionNormalizationRepository>();
+                services.RemoveAll<IExchangeRateCache>();
+                services.AddSingleton<IExchangeRateCache, TestRateCache>();
+                if (rateFixture is not null) services.AddDeterministicHistoricalRates(rateFixture);
+                services.RemoveAll<ICategoryUsage>();
+                services.AddSingleton<ICategoryUsage>(provider => provider.GetRequiredService<ITransactionRepository>());
+            }
             services.RemoveAll<IDataStoreReadiness>();
             services.AddSingleton<IDataStoreReadiness>(new TestReadiness(readiness));
             services.RemoveAll<AuthenticationReadinessHealthCheck>();

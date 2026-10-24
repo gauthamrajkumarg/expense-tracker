@@ -545,3 +545,87 @@ describe("authenticated API proxy", () => {
     expect(await response.json()).toEqual({ error: "API unavailable; retry" });
   });
 });
+
+describe("bounded import transport", () => {
+  it("rejects a chunked oversized upload before forwarding", async () => {
+    let canceled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+      cancel() {
+        canceled = true;
+      },
+    });
+    const upload = request("/api/imports/uploads", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      duplex: "half",
+    } as RequestInit);
+    const upstream = vi.fn(async () => Response.json({}));
+    const response = await proxyApiRequest(upload, env, upstream);
+    expect(response.status).toBe(413);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(canceled).toBe(true);
+  });
+  it("keeps safe expired and oversized import statuses", async () => {
+    for (const status of [410, 413]) {
+      const response = await proxyApiRequest(
+        request("/api/imports/drafts/example"),
+        env,
+        vi.fn(async () => new Response("private row content", { status })),
+      );
+      expect(response.status).toBe(status);
+      expect(await response.text()).not.toContain("private row content");
+    }
+  });
+});
+
+describe("import request deadlines", () => {
+  it("allows only upload to remain pending after five seconds and never retries", async () => {
+    vi.useFakeTimers();
+    for (const [path, duration] of [
+      ["/api/imports/uploads", 20_000],
+      ["/api/imports/drafts/id/preview", 5_000],
+    ] as const) {
+      const upstream = vi.fn(() => new Promise<Response>(() => undefined));
+      let done = false;
+      const pending = proxyApiRequest(
+        request(path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        }),
+        env,
+        upstream,
+      ).then((response) => {
+        done = true;
+        return response;
+      });
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect(done).toBe(duration === 5_000);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await pending).status).toBe(503);
+      expect(upstream).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
+it("rejects oversized advertised upload bodies without waiting for input", async () => {
+  const upstream = vi.fn(async () => Response.json({}));
+  const response = await proxyApiRequest(
+    request("/api/imports/uploads", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(3 * 1024 * 1024 + 1),
+      },
+      body: "{}",
+    }),
+    env,
+    upstream,
+  );
+  expect(response.status).toBe(413);
+  expect(upstream).not.toHaveBeenCalled();
+});

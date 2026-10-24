@@ -44,7 +44,8 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
             await RequireReferences(owner, command.SourceId, command.AccountId, token);
             if (await repository.CountUnconfirmedAsync(owner, clock.GetUtcNow(), token) >= 3) throw Changed();
             var draft = new ImportDraftData(new(Guid.NewGuid(), command.SourceId, command.AccountId, ImportDraftState.Uploaded,
-                1, clock.GetUtcNow() + ImportLimits.DraftLifetime, statement.Rows.Count, 0), command.OperationId, fingerprint, ImportIdentityV1.StatementDigest(statement));
+                1, clock.GetUtcNow() + ImportLimits.DraftLifetime, statement.Rows.Count, 0,
+                statement.Headers.Select((header, index) => new ImportColumnView(index, header, statement.HeaderLabels[index])).ToImmutableArray()), command.OperationId, fingerprint, ImportIdentityV1.StatementDigest(statement));
             await repository.InsertAsync(owner, draft, bytes, token);
             return draft.View;
         }, ct);
@@ -110,7 +111,7 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
         }
         var all = await repository.ReadRowsAsync(owner, draftId, ct);
         var rows = all.Where(x => x.Preview.RowNumber > after).OrderBy(x => x.Preview.RowNumber).Take(limit + 1).ToArray();
-        var page = rows.Take(limit).Select(x => x.Preview).ToImmutableArray();
+        var page = rows.Take(limit).Select(x => x.Preview with { CategoryId = x.CategoryId, Note = x.Note }).ToImmutableArray();
         var next = rows.Length > limit ? Convert.ToBase64String(Encoding.UTF8.GetBytes($"{draftId:N}:{draft.View.Version}:{page[^1].RowNumber}")) : null;
         // The second root read prevents mixed-version rows from being returned under a stale cursor.
         if ((await Load(owner, draftId, ct)).View.Version != draft.View.Version) throw Changed();

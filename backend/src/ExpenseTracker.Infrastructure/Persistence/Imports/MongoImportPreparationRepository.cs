@@ -33,13 +33,13 @@ public sealed class MongoImportPreparationRepository(IMongoDatabase database, Le
     {
         await indexes.EnsureAsync(ct);
         var document = await ImportDocuments.Find(drafts, session, ImportDocuments.Owned(owner) & Builders<BsonDocument>.Filter.Eq("operationId", operationId.ToString("D")), ct);
-        return document is null ? null : ImportDocuments.Decode<ImportDraftData>(document);
+        return document is null ? null : await WithColumns(owner, ImportDocuments.Decode<ImportDraftData>(document), ct);
     }
     public async Task<ImportDraftData?> FindAsync(UserIdentity owner, Guid draftId, CancellationToken ct)
     {
         await indexes.EnsureAsync(ct);
         var document = await ImportDocuments.Find(drafts, session, ImportDocuments.Id(owner, draftId), ct);
-        return document is null ? null : ImportDocuments.Decode<ImportDraftData>(document);
+        return document is null ? null : await WithColumns(owner, ImportDocuments.Decode<ImportDraftData>(document), ct);
     }
     public async Task<byte[]?> ReadUploadAsync(UserIdentity owner, Guid draftId, CancellationToken ct)
     {
@@ -52,7 +52,7 @@ public sealed class MongoImportPreparationRepository(IMongoDatabase database, Le
         await indexes.EnsureAsync(ct);
         await drafts.InsertOneAsync(session.Require(), Draft(owner, draft), cancellationToken: ct);
         await uploads.InsertOneAsync(session.Require(), new BsonDocument { { "_id", draft.View.Id.ToString("D") }, { "owner", ImportDocuments.Owner(owner) },
-            { "bytes", new BsonBinaryData(bytes) }, { "expiresAt", draft.View.ExpiresAt.UtcDateTime } }, cancellationToken: ct);
+            { "bytes", new BsonBinaryData(bytes) }, { "columns", ImportDocuments.Encode(draft.View.Columns.IsDefault ? [] : draft.View.Columns) }, { "expiresAt", draft.View.ExpiresAt.UtcDateTime } }, cancellationToken: ct);
     }
     public async Task ReplaceAsync(UserIdentity owner, ImportDraftData draft, long expectedVersion, bool removeUpload, CancellationToken ct)
     {
@@ -90,10 +90,19 @@ public sealed class MongoImportPreparationRepository(IMongoDatabase database, Le
         await uploads.DeleteManyAsync(expired, ImportDocuments.DeleteOptions, ct);
         await rows.DeleteManyAsync(expired, ImportDocuments.DeleteOptions, ct);
     }
+    private async Task<ImportDraftData> WithColumns(UserIdentity owner, ImportDraftData draft, CancellationToken ct)
+    {
+        var metadata = await uploads.FindLedger(session, ImportDocuments.Id(owner, draft.View.Id)
+            & Builders<BsonDocument>.Filter.Gt("expiresAt", clock.GetUtcNow().UtcDateTime))
+            .Project<BsonDocument>(new BsonDocument("columns", 1)).FirstOrDefaultAsync(ct);
+        var columns = metadata is not null && metadata.TryGetValue("columns", out var payload)
+            ? System.Text.Json.JsonSerializer.Deserialize<System.Collections.Immutable.ImmutableArray<ImportColumnView>>(payload.AsString) : [];
+        return draft with { View = draft.View with { Columns = columns } };
+    }
     private static FilterDefinition<BsonDocument> RowFilter(UserIdentity owner, Guid id) => ImportDocuments.Owned(owner) & Builders<BsonDocument>.Filter.Eq("draftId", id.ToString("D"));
     private static BsonDocument Draft(UserIdentity owner, ImportDraftData draft)
     {
-        var document = ImportDocuments.Resource(owner, draft.View.Id, draft.View.Version, draft);
+        var document = ImportDocuments.Resource(owner, draft.View.Id, draft.View.Version, draft with { View = draft.View with { Columns = [] } });
         document.Add("accountId", draft.View.AccountId.ToString("D")).Add("sourceId", draft.View.SourceId.ToString("D"))
             .Add("operationId", draft.OperationId.ToString("D")).Add("confirmed", draft.View.State == ImportDraftState.Confirmed).Add("canceled", draft.Canceled);
         if (draft.View.State != ImportDraftState.Confirmed)
