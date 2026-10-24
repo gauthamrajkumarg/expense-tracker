@@ -1,3 +1,4 @@
+using ExpenseTracker.Infrastructure.Imports;
 using System.Security.Cryptography;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Api.Authentication;
@@ -70,6 +71,7 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         });
         builder.ConfigureTestServices(services =>
         {
+            services.Configure<ImportOptions>(options => { options.WorkerCount = 0; options.CleanupEnabled = false; });
             services.RemoveAll<IUserProfileRepository>();
             services.AddSingleton<IUserProfileRepository>(new InMemoryUserProfileRepository());
             services.RemoveAll<IFinancialAccountRepository>();
@@ -148,4 +150,3 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         }
     }
 }
-
