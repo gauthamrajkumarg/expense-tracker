@@ -403,10 +403,13 @@ export async function proxyApiRequest(
       ),
     );
 
+  // Routing accepts case and trailing-slash aliases. Classify all accepted
+  // spellings identically while preserving the original upstream URL.
+  const policyPath = decodeURIComponent(new URL(request.url).pathname)
+    .replace(/\/+$/, "")
+    .toLowerCase();
   const deadline = new AbortController();
-  const upload =
-    new URL(request.url).pathname === "/api/imports/uploads" &&
-    method === "POST";
+  const upload = policyPath === "/api/imports/uploads" && method === "POST";
   const timer = setTimeout(() => deadline.abort(), upload ? 20_000 : 5_000);
   const signal = AbortSignal.any([request.signal, deadline.signal]);
   const finish = () => {
@@ -432,9 +435,7 @@ export async function proxyApiRequest(
     request.body &&
     (upload ||
       (method === "PATCH" &&
-        /^\/api\/imports\/drafts\/[^/]+\/rows$/.test(
-          new URL(request.url).pathname,
-        )))
+        /^\/api\/imports\/drafts\/[^/]+\/rows$/.test(policyPath)))
   ) {
     const cap = upload ? 3 * 1024 * 1024 : 256 * 1024;
     const reader = request.body.getReader();

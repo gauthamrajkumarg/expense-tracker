@@ -1,3 +1,6 @@
+using ExpenseTracker.Application.Imports;
+using ExpenseTracker.Application.Identity;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
@@ -8,6 +11,99 @@ namespace ExpenseTracker.IntegrationTests;
 
 public sealed class ImportApiTests
 {
+    [Theory]
+    [InlineData("/api/imports/uploads/")]
+    [InlineData("/API/IMPORTS/UPLOADS")]
+    [InlineData("/api/imports/drafts/00000000-0000-0000-0000-000000000001/PREVIEW")]
+    [InlineData("/api/imports/drafts/00000000-0000-0000-0000-000000000001/preview/")]
+    public async Task Accepted_parse_aliases_share_the_exact_owner_inflight_gate(string alias)
+    {
+        var preparation = new HeldPreparation(1);
+        using var factory = new TestApiFactory().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        { services.RemoveAll<IImportPreparationAccess>(); services.AddSingleton<IImportPreparationAccess>(preparation); }));
+        using var first = Client(factory, "owner"); using var second = Client(factory, "owner");
+        var held = first.PostAsJsonAsync("/api/imports/uploads", ParseBody("/api/imports/uploads"));
+        try
+        {
+            await preparation.Entered.WaitAsync(TimeSpan.FromSeconds(5));
+            using var blocked = await second.PostAsJsonAsync(alias, ParseBody(alias)).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+            Assert.NotNull(blocked.Headers.RetryAfter); Assert.Equal(1, preparation.MaximumActive);
+        }
+        finally { preparation.Release.TrySetResult(); using var completed = await held.WaitAsync(TimeSpan.FromSeconds(5)); }
+    }
+    [Fact]
+    public async Task Accepted_parse_aliases_share_the_four_request_instance_capacity()
+    {
+        var preparation = new HeldPreparation(4);
+        using var factory = new TestApiFactory().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        { services.RemoveAll<IImportPreparationAccess>(); services.AddSingleton<IImportPreparationAccess>(preparation); }));
+        var aliases = new[] { "/api/imports/uploads/", "/API/IMPORTS/UPLOADS", "/api/imports/drafts/00000000-0000-0000-0000-000000000001/PREVIEW", "/api/imports/drafts/00000000-0000-0000-0000-000000000001/preview/" };
+        var clients = aliases.Select((_, i) => Client(factory, "owner" + i)).ToArray();
+        var held = new List<Task<HttpResponseMessage>>();
+        try
+        {
+            for (var i = 0; i < aliases.Length; i++)
+            {
+                held.Add(clients[i].PostAsJsonAsync(aliases[i], ParseBody(aliases[i])));
+                await preparation.Entered.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            using var fifth = Client(factory, "fifth");
+            using var blocked = await fifth.PostAsJsonAsync("/api/imports/uploads/", ParseBody("/api/imports/uploads/")).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+            Assert.NotNull(blocked.Headers.RetryAfter); Assert.Equal(4, preparation.MaximumActive);
+        }
+        finally
+        {
+            preparation.Release.TrySetResult();
+            foreach (var pending in held) { using var completed = await pending.WaitAsync(TimeSpan.FromSeconds(5)); }
+            foreach (var client in clients) client.Dispose();
+        }
+    }
+    [Theory]
+    [InlineData("/api/imports/uploads/")]
+    [InlineData("/API/IMPORTS/UPLOADS/")]
+    public async Task Accepted_upload_aliases_keep_the_upload_body_cap(string alias)
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory, "owner");
+        using var response = await client.PostAsync(alias, new StringContent(new string('x', 300 * 1024), System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+    [Fact]
+    public async Task Null_correction_elements_are_safe_bad_requests()
+    {
+        using var factory = new TestApiFactory(); using var client = Client(factory, "owner");
+        using var response = await client.PatchAsJsonAsync($"/api/imports/drafts/{Guid.NewGuid()}/rows", new { version = 1, rows = new object?[] { null } });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal("The import input is invalid.", problem.GetProperty("errors").GetProperty("rows")[0].GetString());
+    }
+    private static object ParseBody(string path) => path.Contains("preview", StringComparison.OrdinalIgnoreCase)
+        ? new { version = 1, mapping = new { dateColumn = 0, dateFormat = "yyyy-MM-dd", numberConvention = "invariantDecimal", amountMode = "signedPositiveIncome", amountColumn = 1 }, incomeCategoryId = Guid.NewGuid(), expenseCategoryId = Guid.NewGuid() }
+        : new { operationId = Guid.NewGuid(), sourceId = Guid.NewGuid(), accountId = Guid.NewGuid(), displayFilename = "synthetic.csv", base64 = "YQ==" };
+    // Hold actual routed service calls deterministically; no parser/storage test hooks in production.
+    private sealed class HeldPreparation(int heldCalls) : IImportPreparationAccess
+    {
+        private int calls;
+        private int active;
+        public int MaximumActive { get; private set; }
+        public SemaphoreSlim Entered { get; } = new(0);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private async Task<ImportDraftView> Hold(CancellationToken ct)
+        {
+            var current = Interlocked.Increment(ref active); MaximumActive = Math.Max(MaximumActive, current);
+            var call = Interlocked.Increment(ref calls); Entered.Release();
+            try { if (call <= heldCalls) await Release.Task.WaitAsync(ct); return new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ImportDraftState.Uploaded, 1, DateTimeOffset.UtcNow.AddHours(1), 1, 0, []); }
+            finally { Interlocked.Decrement(ref active); }
+        }
+        public Task<ImportDraftView> CreateUploadAsync(UserIdentity owner, UploadStatementCommand command, CancellationToken ct) => Hold(ct);
+        public Task<ImportDraftView> PreviewAsync(UserIdentity owner, Guid id, PreviewStatementCommand command, CancellationToken ct) => Hold(ct);
+        public Task<ImportDraftView> GetDraftAsync(UserIdentity owner, Guid id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ImportRowPage> ListRowsAsync(UserIdentity owner, Guid id, string? cursor, int limit, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ImportDraftView> CorrectAsync(UserIdentity owner, Guid id, CorrectImportRowsCommand command, CancellationToken ct) => throw new NotSupportedException();
+        public Task CancelDraftAsync(UserIdentity owner, Guid id, long version, CancellationToken ct) => throw new NotSupportedException();
+        public Task<FrozenImportDraft> FreezeAsync(UserIdentity owner, Guid id, long version, CancellationToken ct) => throw new NotSupportedException();
+    }
     [Fact]
     public void Invalid_private_http_limits_fail_at_startup()
     {
@@ -33,7 +129,7 @@ public sealed class ImportApiTests
         using var isolated = await other.PostAsync("/api/imports/uploads", new StringContent("{", System.Text.Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, isolated.StatusCode);
     }
-    private static HttpClient Client(TestApiFactory factory, string subject)
+    private static HttpClient Client(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory, string subject)
     {
         var client = factory.CreateClient();
         var token = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().WriteToken(new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(

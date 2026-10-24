@@ -629,3 +629,78 @@ it("rejects oversized advertised upload bodies without waiting for input", async
   expect(response.status).toBe(413);
   expect(upstream).not.toHaveBeenCalled();
 });
+
+describe("import route aliases", () => {
+  it.each([
+    "/api/IMPORTS/UPLOADS",
+    "/api/imports/uploads/",
+    "/api/IMPORTS/UPLOADS/",
+  ])("bounds chunked upload alias %s before forwarding", async (path) => {
+    let canceled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+      cancel() {
+        canceled = true;
+      },
+    });
+    const upstream = vi.fn(async () => Response.json({}));
+    const response = await proxyApiRequest(
+      request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        duplex: "half",
+      } as RequestInit),
+      env,
+      upstream,
+    );
+    expect(response.status).toBe(413);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(canceled).toBe(true);
+  });
+  it.each(["/api/IMPORTS/DRAFTS/id/ROWS", "/api/imports/drafts/id/rows/"])(
+    "bounds correction alias %s before forwarding",
+    async (path) => {
+      const upstream = vi.fn(async () => Response.json({}));
+      const response = await proxyApiRequest(
+        request(path, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: "x".repeat(256 * 1024 + 1),
+        }),
+        env,
+        upstream,
+      );
+      expect(response.status).toBe(413);
+      expect(upstream).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    "/api/IMPORTS/UPLOADS",
+    "/api/imports/uploads/",
+    "/api/IMPORTS/UPLOADS/",
+  ])("gives upload alias %s only the twenty-second deadline", async (path) => {
+    vi.useFakeTimers();
+    const upstream = vi.fn(() => new Promise<Response>(() => undefined));
+    let done = false;
+    const pending = proxyApiRequest(
+      request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }),
+      env,
+      upstream,
+    ).then((response) => {
+      done = true;
+      return response;
+    });
+    await vi.advanceTimersByTimeAsync(5_001);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect((await pending).status).toBe(503);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+});

@@ -7,6 +7,8 @@ using ExpenseTracker.Domain.Imports;
 
 namespace ExpenseTracker.Api.Endpoints;
 
+internal sealed record ImportRequestPolicy(bool ParsesStatement, bool IsUpload);
+
 public sealed class ImportRequestGate
 {
     private readonly SemaphoreSlim parsing;
@@ -40,9 +42,10 @@ public static class ImportRequestBoundary
     }
     public static IApplicationBuilder UseImportHttp(this IApplicationBuilder app) => app.Use(async (context, next) =>
     {
-        if (!context.Request.Path.StartsWithSegments("/api/imports")) { await next(context); return; }
+        var policy = context.GetEndpoint()?.Metadata.GetMetadata<ImportRequestPolicy>();
+        if (policy is null) { await next(context); return; }
         var request = context.Request;
-        var parse = request.Method == "POST" && (request.Path == "/api/imports/uploads" || request.Path.Value!.EndsWith("/preview", StringComparison.Ordinal));
+        var parse = policy.ParsesStatement;
         var gate = context.RequestServices.GetRequiredService<ImportRequestGate>();
         UserIdentity? owner = null;
         if (parse)
@@ -61,7 +64,7 @@ public static class ImportRequestBoundary
                 if (!request.HasJsonContentType() || request.Headers.ContentEncoding.Any(x => x != "identity"))
                 { await Results.Problem(statusCode: 415, title: "Unsupported import body.").ExecuteAsync(context); return; }
                 var limits = context.RequestServices.GetRequiredService<IOptions<ImportBoundaryLimits>>().Value;
-                var cap = request.Path == "/api/imports/uploads" ? limits.UploadBytes : limits.CorrectionBytes;
+                var cap = policy.IsUpload ? limits.UploadBytes : limits.CorrectionBytes;
                 if (request.ContentLength > cap)
                 { await Results.Problem(statusCode: 413, title: "Import body too large.").ExecuteAsync(context); return; }
                 // Count the actual stream before minimal API JSON binding, including chunked requests.

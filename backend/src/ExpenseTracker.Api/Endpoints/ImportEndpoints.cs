@@ -10,7 +10,8 @@ public static class ImportEndpoints
 {
     public static IEndpointRouteBuilder MapImportEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var g = endpoints.MapGroup("/api/imports").RequireAuthorization("AuthenticatedUser");
+        var g = endpoints.MapGroup("/api/imports").RequireAuthorization("AuthenticatedUser")
+            .WithMetadata(new ImportRequestPolicy(false, false));
         g.MapGet("/sources", (Guid accountId, ICurrentUser user, ImportSourceService service, CancellationToken ct) => Run(async () => Results.Ok((await service.ListAsync(user.RequireIdentity(), accountId, ct)).Select(ImportSourceResponse.From).ToArray())))
             .Contract<ImportSourceResponse[]>("ListImportSources");
         g.MapPost("/sources", (ImportSourceRequest r, ICurrentUser u, ImportSourceService s, CancellationToken ct) => Run(async () =>
@@ -40,6 +41,7 @@ public static class ImportEndpoints
         g.MapDelete("/profiles/{id:guid}", (Guid id, Guid sourceId, long version, ICurrentUser u, ImportSourceService s, CancellationToken ct) => Run(async () =>
         { await s.DeleteProfileAsync(u.RequireIdentity(), sourceId, id, version, ct); return Results.NoContent(); })).Contract<object>("DeleteImportProfile", 204);
         g.MapPost("/uploads", (ImportUploadRequest r, ICurrentUser u, IImportPreparationAccess s, CancellationToken ct) => Run(async () => Results.Ok(ImportDraftResponse.From(await s.CreateUploadAsync(u.RequireIdentity(), new(r.OperationId, r.SourceId, r.AccountId, r.DisplayFilename, r.Base64), ct)))))
+            .WithMetadata(new ImportRequestPolicy(true, true))
             .RequireRateLimiting("ImportParse").Contract<ImportDraftResponse>("UploadImportStatement");
         g.MapGet("/drafts/{id:guid}", (Guid id, ICurrentUser u, IImportPreparationAccess s, CancellationToken ct) => Run(async () => Results.Ok(ImportDraftResponse.From(await s.GetDraftAsync(u.RequireIdentity(), id, ct)))))
             .Contract<ImportDraftResponse>("GetImportDraft");
@@ -47,12 +49,13 @@ public static class ImportEndpoints
         { await s.CancelDraftAsync(u.RequireIdentity(), id, version, ct); return Results.NoContent(); })).Contract<object>("CancelImportDraft", 204);
         g.MapPost("/drafts/{id:guid}/preview", (Guid id, ImportPreviewRequest r, ICurrentUser u, IImportPreparationAccess s, CancellationToken ct) => Run(async () => Results.Ok(ImportDraftResponse.From(await s.PreviewAsync(u.RequireIdentity(), id,
             new(r.Version, (r.Mapping ?? throw Invalid()).ToMapping(), r.IncomeCategoryId, r.ExpenseCategoryId, r.ProfileId, r.ProfileVersion, r.AcknowledgeDefaultCategory), ct)))))
+            .WithMetadata(new ImportRequestPolicy(true, false))
             .RequireRateLimiting("ImportParse").Contract<ImportDraftResponse>("PreviewImportStatement");
         g.MapGet("/drafts/{id:guid}/rows", (Guid id, ICurrentUser u, IImportPreparationAccess s, CancellationToken ct, string? cursor = null, int limit = 50) => Run(async () => Results.Ok(ImportRowsResponse.From(await s.ListRowsAsync(u.RequireIdentity(), id, cursor, limit, ct)))))
             .Contract<ImportRowsResponse>("ListImportPreviewRows");
         g.MapPatch("/drafts/{id:guid}/rows", (Guid id, ImportCorrectionsRequest r, ICurrentUser u, IImportPreparationAccess s, CancellationToken ct) => Run(async () =>
         {
-            if (r.Rows is null || r.Rows.Length is < 1 or > 50) throw Invalid();
+            if (r.Rows is null || r.Rows.Length is < 1 or > 50 || r.Rows.Any(row => row is null)) throw Invalid();
             return Results.Ok(ImportDraftResponse.From(await s.CorrectAsync(u.RequireIdentity(), id, new(r.Version, r.Rows.Select(x => x.ToCorrection()).ToArray()), ct)));
         })).Contract<ImportDraftResponse>("CorrectImportRows");
         g.MapPost("/drafts/{id:guid}/confirm", (Guid id, ImportOperationRequest r, ICurrentUser u, ImportJobService s, CancellationToken ct) => Run(async () => Results.Ok(ImportJobResponse.From(await s.ConfirmAsync(u.RequireIdentity(), id, new(r.OperationId, r.Version), ct)))))
