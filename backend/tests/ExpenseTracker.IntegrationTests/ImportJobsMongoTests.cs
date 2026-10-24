@@ -1,3 +1,6 @@
+using Xunit.Abstractions;
+using System.Text.Json;
+using MongoDB.Driver.Core.Events;
 using ExpenseTracker.Application.Ledger;
 using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Application.Imports;
@@ -14,7 +17,7 @@ using Xunit;
 
 namespace ExpenseTracker.IntegrationTests;
 
-public sealed class ImportJobsMongoTests
+public sealed class ImportJobsMongoTests(ITestOutputHelper output)
 {
     private static readonly UserIdentity Owner = new("issuer", "owner");
     [LiveLedgerFact]
@@ -135,18 +138,107 @@ public sealed class ImportJobsMongoTests
         Assert.Equal("retry_expired", (await jobs.ListResultsAsync(Owner, failed.Id, null, 50, default)).Rows[1].ReasonCode);
         var pending = await jobs.GetAsync(Owner, active.Id, default); Assert.Equal(2, pending.Pending); Assert.Equal(ImportJobState.Pending, pending.State);
     }
+    [LiveLedgerFact]
+    public async Task Maximum_failed_payload_cleanup_batches_commands_under_roundtrip_latency()
+    {
+        var probe = new CommandProbe(); await using var f = await Fixture.Create(probe);
+        var draft = await f.Prepare(Owner); using var scope = f.Services.CreateScope(); var services = scope.ServiceProvider;
+        var jobs = services.GetRequiredService<ImportJobService>(); var repository = services.GetRequiredService<IImportJobRepository>();
+        var job = await jobs.ConfirmAsync(Owner, draft.Id, new(Guid.NewGuid(), 2), default);
+        var rowCollection = f.Database.GetCollection<BsonDocument>("importJobRows");
+        var template = await rowCollection.Find(new BsonDocument("rowNumber", 1)).SingleAsync();
+        var row = JsonSerializer.Deserialize<ImportPreparedRow>(template["payload"].AsString)!;
+        await rowCollection.InsertManyAsync(Enumerable.Range(3, 4998).Select(number =>
+        {
+            var operation = Guid.NewGuid(); var prepared = row with { RowNumber = number, OperationId = operation, Command = row.Command with { OperationId = operation } };
+            return new BsonDocument { { "owner", template["owner"].DeepClone() }, { "jobId", job.Id.ToString("D") }, { "rowNumber", number }, { "payload", JsonSerializer.Serialize(prepared) } };
+        }));
+        await f.Database.GetCollection<BsonDocument>("importJobs").UpdateOneAsync(new BsonDocument("_id", job.Id.ToString("D")), Builders<BsonDocument>.Update.Set("total", 5000).Set("pending", 5000));
+        var lease = (await repository.TryClaimNextAsync(Guid.NewGuid(), default))!;
+        await repository.FinishTurnAsync(lease, true, default);
+        await f.Database.GetCollection<BsonDocument>("importJobs").UpdateOneAsync(new BsonDocument("_id", job.Id.ToString("D")), Builders<BsonDocument>.Update.Set("expiresAt", DateTime.UtcNow.AddDays(-1)));
+        probe.Enabled = true; bool timedOut = false;
+        using (var sweep = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+        {
+            try { await repository.CleanupExpiredAsync(sweep.Token); }
+            catch (OperationCanceledException) when (sweep.IsCancellationRequested) { timedOut = true; }
+        }
+        probe.Enabled = false;
+        Assert.False(timedOut, $"Maximum payload cleanup exhausted its deadline after {probe.Commands} commands.");
+        output.WriteLine($"Maximum cleanup commands={probe.Commands}; injected latency=5ms per command; rows=5000.");
+        Assert.InRange(probe.Commands, 1, 40); // Includes 5ms injected delay per actual Mongo command, not a stopwatch-only assertion.
+        Assert.Equal(0, await f.Count("importJobRows")); Assert.Equal(5000, await f.Count("importResults"));
+        var expired = await jobs.GetAsync(Owner, job.Id, default);
+        Assert.Equal(0, expired.Pending); Assert.Equal(5000, expired.Rejected); Assert.False(expired.Retryable);
+        Assert.Equal(expired.Total, expired.Pending + expired.Accepted + expired.Duplicate + expired.Rejected);
+    }
+    [LiveLedgerFact]
+    public async Task Retry_eligibility_uses_server_time_when_application_clock_is_ahead()
+    {
+        var clock = new SkewClock(); await using var f = await Fixture.Create(clock: clock);
+        var draft = await f.Prepare(Owner); using var scope = f.Services.CreateScope(); var services = scope.ServiceProvider;
+        var jobs = services.GetRequiredService<ImportJobService>(); var repository = services.GetRequiredService<IImportJobRepository>();
+        var job = await jobs.ConfirmAsync(Owner, draft.Id, new(Guid.NewGuid(), 2), default);
+        var lease = (await repository.TryClaimNextAsync(Guid.NewGuid(), default))!;
+        await repository.FinishTurnAsync(lease, true, default);
+        clock.Offset = TimeSpan.FromDays(30);
+        var failed = await jobs.GetAsync(Owner, job.Id, default);
+        Assert.True(failed.Retryable);
+        Assert.Equal(ImportJobState.Pending, (await jobs.RetryAsync(Owner, job.Id, new(Guid.NewGuid(), failed.Version), default)).State);
+    }
+    [LiveLedgerFact]
+    public async Task Batched_cleanup_keeps_payload_until_accepted_receipt_and_claim_are_reconciled()
+    {
+        foreach (var name in new[] { "transactionCreateReceipts", "importClaims" })
+        {
+            await using var f = await Fixture.Create(); var draft = await f.Prepare(Owner);
+            using var scope = f.Services.CreateScope(); var services = scope.ServiceProvider; var repository = services.GetRequiredService<IImportJobRepository>();
+            var job = await services.GetRequiredService<ImportJobService>().ConfirmAsync(Owner, draft.Id, new(Guid.NewGuid(), 2), default);
+            var lease = (await repository.TryClaimNextAsync(Guid.NewGuid(), default))!;
+            await services.GetRequiredService<IImportRowCommitter>().CommitAsync(lease, 1, default);
+            await repository.FinishTurnAsync(lease, true, default);
+            await f.Database.GetCollection<BsonDocument>("importJobs").UpdateOneAsync(new BsonDocument("_id", job.Id.ToString("D")), Builders<BsonDocument>.Update.Set("expiresAt", DateTime.UtcNow.AddDays(-1)));
+            var collection = f.Database.GetCollection<BsonDocument>(name); var saved = await collection.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync();
+            var accepted = await f.Database.GetCollection<BsonDocument>("importResults").Find(FilterDefinition<BsonDocument>.Empty).SingleAsync();
+            await collection.DeleteOneAsync(new BsonDocument("_id", saved["_id"]));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => repository.CleanupExpiredAsync(default));
+            Assert.Equal(1, await f.Count("importJobRows")); Assert.Equal(1, await f.Count("importResults"));
+            await collection.InsertOneAsync(saved);
+            await repository.CleanupExpiredAsync(default);
+            Assert.Equal(0, await f.Count("importJobRows")); Assert.Equal(2, await f.Count("importResults"));
+            var preserved = await f.Database.GetCollection<BsonDocument>("importResults").Find(new BsonDocument("rowNumber", 1)).SingleAsync();
+            Assert.Equal(accepted, preserved); // Includes immutable accepted provenance, operation and transaction link.
+        }
+    }
+    private sealed class SkewClock : TimeProvider
+    {
+        public TimeSpan Offset { get; set; }
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Offset;
+    }
+    private sealed class CommandProbe
+    {
+        public bool Enabled { get; set; }
+        public int Commands;
+        public void Observe(CommandStartedEvent command)
+        {
+            if (!Enabled || command.DatabaseNamespace.DatabaseName == "admin") return;
+            Interlocked.Increment(ref Commands); Thread.Sleep(5);
+        }
+    }
     private sealed class Fixture(ServiceProvider services, IMongoClient client, IMongoDatabase database) : IAsyncDisposable
     {
         public ServiceProvider Services => services;
         public IMongoDatabase Database => database;
-        public static async Task<Fixture> Create()
+        public static async Task<Fixture> Create(CommandProbe? probe = null, TimeProvider? clock = null)
         {
             var connection = Environment.GetEnvironmentVariable("LEDGER_MONGO_CONNECTION_STRING") ?? "mongodb://127.0.0.1:27038/?replicaSet=rs0";
-            var client = new MongoClient(connection); var name = "import_jobs_" + Guid.NewGuid().ToString("N"); var database = client.GetDatabase(name);
+            var settings = MongoClientSettings.FromConnectionString(connection);
+            if (probe is not null) settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(probe.Observe);
+            var client = new MongoClient(settings); var name = "import_jobs_" + Guid.NewGuid().ToString("N"); var database = client.GetDatabase(name);
             foreach (var collection in new[] { "importJobs", "importJobRows", "importJobOperations", "importOwnerState", "importResults" })
                 await database.CreateCollectionAsync(collection, new CreateCollectionOptions { Collation = new Collation("en", strength: CollationStrength.Secondary) });
             var services = new ServiceCollection().AddInfrastructure(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            { ["MongoDb:ConnectionString"] = connection, ["MongoDb:DatabaseName"] = name }).Build()).BuildServiceProvider();
+            { ["MongoDb:ConnectionString"] = connection, ["MongoDb:DatabaseName"] = name }).Build()).AddSingleton<IMongoClient>(client).AddSingleton<TimeProvider>(clock ?? TimeProvider.System).BuildServiceProvider();
             return new(services, client, database);
         }
         public async Task<ImportDraftView> Prepare(UserIdentity owner)

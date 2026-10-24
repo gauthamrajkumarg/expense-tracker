@@ -12,7 +12,7 @@ using MongoDB.Driver;
 namespace ExpenseTracker.Infrastructure.Persistence.Imports;
 
 public sealed class MongoImportJobRepository(IMongoDatabase database, LedgerIndexes indexes, MongoLedgerSession session,
-    TimeProvider clock, ILedgerWriteCoordinator writes, IImportPreparationRepository preparation, IImportExecutionRepository execution) : IImportJobRepository
+    TimeProvider clock, ILedgerWriteCoordinator writes, IImportPreparationRepository preparation) : IImportJobRepository
 {
     private static UpdateDefinition<BsonDocument> Pipeline(BsonDocument[] stages) => new PipelineUpdateDefinition<BsonDocument>(stages);
     private static FilterDefinitionBuilder<BsonDocument> F => Builders<BsonDocument>.Filter;
@@ -27,8 +27,12 @@ public sealed class MongoImportJobRepository(IMongoDatabase database, LedgerInde
     public async Task<ImportJobView?> FindAsync(UserIdentity owner, Guid jobId, CancellationToken ct)
     {
         await indexes.EnsureAsync(ct);
-        var doc = await ImportDocuments.Find(Jobs, session, ImportDocuments.Id(owner, jobId), ct);
-        return doc is null ? null : View(doc);
+        var filter = ImportDocuments.Id(owner, jobId);
+        var doc = await ImportDocuments.Find(Jobs, session, filter, ct);
+        if (doc is null) return null;
+        var retryable = doc["state"].AsString == "failed" && doc.GetValue("retryable", false).AsBoolean
+            && await Jobs.FindLedger(session, filter & Unexpired("expiresAt")).AnyAsync(ct);
+        return View(doc, retryable);
     }
     public async Task<ImportJobView?> FindDraftAsync(UserIdentity owner, Guid draftId, CancellationToken ct)
     {
@@ -129,39 +133,67 @@ public sealed class MongoImportJobRepository(IMongoDatabase database, LedgerInde
         {
             var owner = new UserIdentity(job["owner"]["issuer"].AsString, job["owner"]["subject"].AsString);
             var id = Guid.Parse(job["_id"].AsString); var rowFilter = JobRows(owner, id);
-            var unfinished = await Collection("importJobRows").Find(rowFilter, new FindOptions { Collation = Collation.Simple }).ToListAsync(ct);
-            var completed = await Collection("importResults").Find(rowFilter, new FindOptions { Collation = Collation.Simple }).ToListAsync(ct);
-            // Independent committed receipt/claim/result reconciliation must finish before payload deletion.
-            foreach (var row in completed) await execution.ReconcileAsync(owner, id, row["rowNumber"].AsInt32, ct);
-            foreach (var row in unfinished)
-                if (await execution.ReconcileAsync(owner, id, row["rowNumber"].AsInt32, ct) is not null)
-                    throw new InvalidOperationException("Invalid import recovery state.");
+            var unfinished = await Committed("importJobRows", rowFilter, ct);
+            var completed = await Committed("importResults", rowFilter, ct);
+            await ReconcilePayload(owner, id, job, unfinished, completed, ct);
             await writes.ExecuteAsync(async token =>
             {
                 await preparation.TouchOwnerAsync(owner, token);
                 var changed = await Jobs.UpdateOneAsync(session.Require(), ImportDocuments.Id(owner, id) & expired & F.Eq("version", job["version"]),
                     U.Set("retryable", false).Set("pending", 0).Inc("rejected", unfinished.Count).Inc("version", 1L), new UpdateOptions { Collation = Collation.Simple }, token);
                 if (changed.MatchedCount == 0) return false;
-                foreach (var row in unfinished)
+                var expiredResults = unfinished.Select(row =>
                 {
                     var prepared = ImportDocuments.Decode<ImportPreparedRow>(row);
-                    await Collection("importResults").InsertOneAsync(session.Require(), new BsonDocument { { "owner", ImportDocuments.Owner(owner) },
+                    return new BsonDocument { { "owner", ImportDocuments.Owner(owner) },
                         { "jobId", id.ToString("D") }, { "rowNumber", prepared.RowNumber }, { "operationId", prepared.OperationId.ToString("D") },
-                        { "payload", ImportDocuments.Encode(new ImportRowCommitResult(prepared.RowNumber, ImportRowOutcome.Rejected, prepared.CorrectionApplied, "retry_expired", null)) } }, cancellationToken: token);
-                }
+                        { "payload", ImportDocuments.Encode(new ImportRowCommitResult(prepared.RowNumber, ImportRowOutcome.Rejected, prepared.CorrectionApplied, "retry_expired", null)) } };
+                }).ToArray();
+                if (expiredResults.Length > 0) await Collection("importResults").InsertManyAsync(session.Require(), expiredResults, cancellationToken: token);
                 await Collection("importJobRows").DeleteManyAsync(session.Require(), rowFilter, ImportDocuments.DeleteOptions, token);
                 return true;
             }, ct);
         }
     }
-    private ImportJobView View(BsonDocument doc)
+    private Task<List<BsonDocument>> Committed(string name, FilterDefinition<BsonDocument> filter, CancellationToken ct) =>
+        Collection(name).WithReadPreference(ReadPreference.Primary).WithReadConcern(ReadConcern.Majority)
+            .Find(filter, new FindOptions { Collation = Collation.Simple }).ToListAsync(ct);
+    private static InvalidOperationException Incomplete() => new("Incomplete import recovery state.");
+    private async Task ReconcilePayload(UserIdentity owner, Guid id, BsonDocument job, List<BsonDocument> unfinished, List<BsonDocument> completed, CancellationToken ct)
+    {
+        if (session.Current is not null) throw new InvalidOperationException("Reconciliation requires an independent committed read.");
+        // Read bounded job sets once, then correlate in memory. No per-row database round trips.
+        if (unfinished.Count != job["pending"].AsInt32 || completed.Count + unfinished.Count != job["total"].AsInt32) throw Incomplete();
+        var pendingNumbers = unfinished.Select(row => row["rowNumber"].AsInt32).ToHashSet();
+        if (completed.Any(row => pendingNumbers.Contains(row["rowNumber"].AsInt32))) throw Incomplete();
+        var accepted = completed.Where(row => ImportDocuments.Decode<ImportRowCommitResult>(row).Outcome == ImportRowOutcome.Accepted).ToArray();
+        if (accepted.Length == 0) return;
+        var operations = accepted.Select(row => row["operationId"].AsString).ToArray();
+        var receipts = ByOperation(await Committed("transactionCreateReceipts", ImportDocuments.Owned(owner) & F.In("operationId", operations), ct));
+        var claims = ByOperation(await Committed("importClaims", JobRows(owner, id) & F.In("operationId", operations), ct));
+        foreach (var row in accepted)
+        {
+            var result = ImportDocuments.Decode<ImportRowCommitResult>(row); var operation = row["operationId"].AsString;
+            if (!receipts.TryGetValue(operation, out var receipt) || !claims.TryGetValue(operation, out var claim)
+                || claim["rowNumber"].AsInt32 != row["rowNumber"].AsInt32 || result.RowNumber != row["rowNumber"].AsInt32
+                || claim["transactionId"].AsString != result.TransactionId?.ToString("D") || receipt["transaction"]["_id"].AsString != result.TransactionId?.ToString("D")) throw Incomplete();
+        }
+    }
+    private static Dictionary<string, BsonDocument> ByOperation(List<BsonDocument> documents)
+    {
+        var indexed = new Dictionary<string, BsonDocument>(StringComparer.Ordinal);
+        foreach (var document in documents)
+            if (!indexed.TryAdd(document["operationId"].AsString, document)) throw Incomplete();
+        return indexed;
+    }
+    private ImportJobView View(BsonDocument doc, bool serverRetryable = false)
     {
         var state = Enum.Parse<ImportJobState>(doc["state"].AsString, true);
         var expiry = doc.TryGetValue("expiresAt", out var date) ? new DateTimeOffset(date.ToUniversalTime()) : (DateTimeOffset?)null;
         int Count(string name) => doc[name].AsInt32;
         return new(Guid.Parse(doc["_id"].AsString), Guid.Parse(doc["draftId"].AsString), Guid.Parse(doc["sourceId"].AsString), Guid.Parse(doc["accountId"].AsString), state, doc["version"].ToInt64(),
             Count("total"), Count("pending"), Count("accepted"), Count("duplicate"), Count("rejected"), Count("correctedAccepted"), Count("accepted") > 0 && (Count("pending") > 0 || Count("rejected") > 0),
-            state == ImportJobState.Failed && doc.GetValue("retryable", false).AsBoolean && expiry > clock.GetUtcNow(), expiry);
+            serverRetryable, expiry);
     }
     private static ImportJobLease Lease(BsonDocument doc) => new(Guid.Parse(doc["_id"].AsString), new(doc["owner"]["issuer"].AsString, doc["owner"]["subject"].AsString),
         Guid.Parse(doc["fencingToken"].AsString), new DateTimeOffset(doc["leaseExpiresAt"].ToUniversalTime()));

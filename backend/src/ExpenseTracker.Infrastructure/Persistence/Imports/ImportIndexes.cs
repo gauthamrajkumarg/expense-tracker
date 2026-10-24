@@ -30,7 +30,8 @@ internal static class ImportIndexes
         yield return ("importResults", [Index("import_result_owner_number", Owner.Ascending("jobId").Ascending("rowNumber"), true)]);
         var sourceScope = Owner.Ascending("accountId").Ascending("sourceId");
         yield return ("importClaims", [Index("import_claim_owner_account_source_key", sourceScope.Ascending("sourceIdentityKey"), true),
-            Index("import_claim_owner_account_source_fingerprint", sourceScope.Ascending("financialFingerprint").Ascending("transactionId"))]);
+            Index("import_claim_owner_account_source_fingerprint", sourceScope.Ascending("financialFingerprint").Ascending("transactionId")),
+            Index("import_claim_owner_job_row", Owner.Ascending("jobId").Ascending("rowNumber"))]);
         yield return ("importFingerprintRevisions", [Index("import_revision_owner_account_source_fingerprint", sourceScope.Ascending("financialFingerprint"), true)]);
     }
 }
