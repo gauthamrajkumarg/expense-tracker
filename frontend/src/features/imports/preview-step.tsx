@@ -91,7 +91,9 @@ function RowReview({
       {row.identityReview && (
         <p className="font-semibold">
           {hardDuplicate
-            ? "Already imported from this source. Automatically skipped as a duplicate."
+            ? row.issues.length > 0 && !row.excluded
+              ? "Already imported from this source. Correct the remaining issues or exclude this row before confirmation; a matching source identity will be skipped automatically."
+              : "Already imported from this source. Automatically skipped as a duplicate."
             : "Source identity conflict: different financial content already exists. Correct or exclude this row; existing entries will not be overwritten."}
         </p>
       )}
@@ -104,7 +106,7 @@ function RowReview({
             : `Acknowledged: ${row.duplicateDecision}.`}
         </p>
       )}
-      {!hardDuplicate && (
+      {(!hardDuplicate || row.issues.length > 0) && (
         <details>
           <summary className="min-h-11 cursor-pointer py-3 font-semibold">
             Correct or review row {row.rowNumber}

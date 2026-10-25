@@ -709,3 +709,156 @@ it("preserves a 401 upload pointer across sign-in and requires explicit original
   );
   expect(bodies[0]).toEqual(bodies[1]);
 });
+
+it.each([false, true])(
+  "recovers an HTTP 200 expired upload replay (restored pending upload: %s)",
+  async (restored) => {
+    let attempts = 0;
+    const requests = installImports(async (request) => {
+      if (request.url.endsWith("/uploads")) {
+        if (++attempts === 1) throw new TypeError("lost response");
+        return Response.json({ ...draft, state: "expired" });
+      }
+      return undefined;
+    });
+    const view = render(<ImportWorkspace {...props} />);
+    await screen.findByRole("option", { name: source.label });
+    await userEvent.selectOptions(
+      screen.getByLabelText("Import source"),
+      source.id,
+    );
+    const file = new File(["Synthetic CSV"], "synthetic.csv", {
+      type: "text/csv",
+    });
+    await userEvent.upload(screen.getByLabelText("CSV statement"), file);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Upload statement" }),
+    );
+    await screen.findByRole("alert");
+    if (restored) {
+      view.unmount();
+      render(<ImportWorkspace {...props} />);
+      await screen.findByRole("button", { name: "Retry same operation" });
+      await userEvent.upload(screen.getByLabelText("CSV statement"), file);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Upload statement" }),
+      );
+    } else {
+      await userEvent.click(
+        screen.getByRole("button", { name: "Retry same operation" }),
+      );
+    }
+    expect(await screen.findByRole("alert")).toHaveTextContent(/expired/);
+    expect(
+      screen.queryByRole("heading", { name: "Review statement" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Statement uploaded. Map your columns."),
+    ).not.toBeInTheDocument();
+    expect(
+      requests.filter((r) => new URL(r.url).pathname.endsWith("/rows")),
+    ).toHaveLength(0);
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain(draft.id);
+    const bodies = await Promise.all(
+      requests.filter((r) => r.url.endsWith("/uploads")).map((r) => r.json()),
+    );
+    expect(bodies[0]).toEqual(bodies[1]);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Start another statement" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Upload statement" }),
+    ).toBeVisible();
+  },
+);
+
+it.each([false, true])(
+  "lets a blocked hard duplicate be settled without editing a valid new row (exclude: %s)",
+  async (exclude) => {
+    let settled = false;
+    const requests = installImports(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/preview"))
+        return Response.json({
+          ...draft,
+          state: "prepared",
+          version: 2,
+          rowCount: 2,
+          issueCount: 1,
+        });
+      if (path.endsWith("/rows") && request.method === "PATCH") {
+        const body = await request.json();
+        expect(body.rows).toHaveLength(1);
+        expect(body.rows[0]).toMatchObject({
+          rowNumber: 1,
+          excluded: exclude,
+          categoryId: exclude ? null : category.id,
+        });
+        settled = true;
+        return Response.json({
+          ...draft,
+          state: "prepared",
+          version: 3,
+          rowCount: 2,
+          issueCount: 0,
+        });
+      }
+      if (path.endsWith("/rows"))
+        return Response.json({
+          draftId: draft.id,
+          version: settled ? 3 : 2,
+          rows: [
+            {
+              ...row,
+              categoryId: settled && !exclude ? category.id : null,
+              excluded: settled && exclude,
+              issues:
+                settled && !exclude
+                  ? []
+                  : [{ code: "category_unresolved", field: "category" }],
+              identityReview: {
+                code: "source_duplicate",
+                transactionId: "existing",
+              },
+            },
+            { ...row, rowNumber: 2 },
+          ],
+          continuation: null,
+        });
+      return undefined;
+    });
+    render(<ImportWorkspace {...props} />);
+    await upload();
+    await preview();
+    await userEvent.click(
+      screen.getByLabelText(/I understand confirmed imports/),
+    );
+    expect(
+      screen.getByRole("button", { name: "Confirm import" }),
+    ).toBeDisabled();
+    const first = screen.getByRole("article", { name: "Statement row 1" });
+    await userEvent.click(within(first).getByText("Correct or review row 1"));
+    if (exclude)
+      await userEvent.click(
+        within(first).getByLabelText("Exclude this row from the import"),
+      );
+    else
+      await userEvent.selectOptions(
+        within(first).getByLabelText("Corrected category"),
+        category.id,
+      );
+    await userEvent.click(
+      within(first).getByRole("button", { name: "Save row review" }),
+    );
+    await screen.findByText("Row review saved. Review the updated preview.");
+    await userEvent.click(
+      screen.getByLabelText(/I understand confirmed imports/),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Confirm import" }),
+      ).toBeEnabled(),
+    );
+    expect(requests.filter((r) => r.method === "PATCH")).toHaveLength(1);
+  },
+);

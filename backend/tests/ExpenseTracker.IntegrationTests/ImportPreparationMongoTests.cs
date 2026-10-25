@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using ExpenseTracker.Application.Accounts;
 using ExpenseTracker.Application.Categories;
 using ExpenseTracker.Application.Identity;
@@ -11,11 +12,13 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
+using System.Diagnostics;
 using Xunit;
 
 namespace ExpenseTracker.IntegrationTests;
 
-public sealed class ImportPreparationMongoTests
+public sealed class ImportPreparationMongoTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly UserIdentity Owner = new("issuer", "owner");
     [LiveLedgerFact]
@@ -156,6 +159,74 @@ public sealed class ImportPreparationMongoTests
             }
         }
     }
+    [LiveLedgerFact]
+    public async Task Maximum_size_confirmation_uses_bounded_category_commands_under_five_second_deadline()
+    {
+        var categoryCommands = 0; var measuring = false;
+        await using var f = await Fixture.Create(command =>
+        {
+            if (measuring && command.CommandName == "find" && command.Command["find"] == "categories")
+            {
+                Interlocked.Increment(ref categoryCommands);
+                Thread.Sleep(5);
+            }
+        });
+        using var scope = f.Services.CreateScope(); var services = scope.ServiceProvider;
+        var (account, source) = await f.References(services, Owner);
+        var preparation = services.GetRequiredService<IImportPreparationAccess>();
+        var csv = "date,amount\n" + string.Concat(Enumerable.Repeat("2026-10-01,-12\n", 5000));
+        var upload = Command(account, source) with { Base64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(csv)) };
+        var draft = await preparation.CreateUploadAsync(Owner, upload, default);
+        await preparation.PreviewAsync(Owner, draft.Id, new(1, Mapping, SystemCategories.All.First(x => x.Type == "income").Id, SystemCategories.All.First(x => x.Type == "expense").Id), default);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        measuring = true; var elapsed = Stopwatch.StartNew();
+        var jobs = services.GetRequiredService<ImportJobService>();
+        var command = new ConfirmImportCommand(Guid.NewGuid(), 2);
+        var job = await jobs.ConfirmAsync(Owner, draft.Id, command, deadline.Token);
+        elapsed.Stop(); measuring = false;
+        Assert.Equal(5000, job.Total);
+        Assert.InRange(categoryCommands, 1, 2);
+        Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(5));
+        Assert.Equal(0, await f.Count("importUploads"));
+        Assert.Equal(0, await f.Count("importPreviewRows"));
+        var durable = await f.Database.GetCollection<BsonDocument>("importJobRows").Find(FilterDefinition<BsonDocument>.Empty).ToListAsync();
+        var bytes = durable.Sum(row => (long)row.ToBson().Length);
+        Assert.Equal(5000, durable.Count); Assert.InRange(bytes, 1, ImportLimits.MaxPersistedPayloadBytes);
+        var approved = durable.Select(document => System.Text.Json.JsonSerializer.Deserialize<ImportPreparedRow>(document["payload"].AsString)!).ToArray();
+        Assert.Equal(5000, approved.Select(row => row.OperationId).Distinct().Count());
+        Assert.All(approved, row => { Assert.NotEqual(Guid.Empty, row.OperationId); Assert.Equal("-12", row.Original.Amount); });
+        Assert.Equal(job.Id, (await jobs.ConfirmAsync(Owner, draft.Id, command, default)).Id);
+        output.WriteLine($"5000-row confirmation: {elapsed.ElapsedMilliseconds} ms, {categoryCommands} category find command(s), {bytes} durable job-row bytes.");
+    }
+    [LiveLedgerFact]
+    public async Task Payload_over_eight_mebibytes_rejects_preview_and_approved_rows_without_partial_writes()
+    {
+        await using var f = await Fixture.Create(); using var scope = f.Services.CreateScope(); var services = scope.ServiceProvider;
+        var (account, source) = await f.References(services, Owner);
+        var preparation = services.GetRequiredService<IImportPreparationAccess>();
+        var csv = "date,amount,note\n" + string.Concat(Enumerable.Repeat("2026-10-01,-12," + new string('n', 380) + "\n", 5000));
+        var upload = Command(account, source) with { Base64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(csv)) };
+        var oversized = await preparation.CreateUploadAsync(Owner, upload, default);
+        var previewError = await Assert.ThrowsAsync<DomainValidationException>(() => preparation.PreviewAsync(Owner, oversized.Id,
+            new(1, Mapping with { NoteColumn = 2 }, SystemCategories.All.First(x => x.Type == "income").Id, SystemCategories.All.First(x => x.Type == "expense").Id), default));
+        Assert.Equal("rows", previewError.Field); Assert.Equal("The import payload limit is exceeded.", previewError.Message);
+        Assert.Equal(1, (await preparation.GetDraftAsync(Owner, oversized.Id, default)).Version);
+        Assert.Equal(1, await f.Count("importUploads")); Assert.Equal(0, await f.Count("importPreviewRows"));
+        var draft = await preparation.CreateUploadAsync(Owner, Command(account, source), default);
+        await preparation.PreviewAsync(Owner, draft.Id, new(1, Mapping, SystemCategories.All.First(x => x.Type == "income").Id, SystemCategories.All.First(x => x.Type == "expense").Id), default);
+        var approvedError = await Assert.ThrowsAsync<DomainValidationException>(() => services.GetRequiredService<ILedgerWriteCoordinator>().ExecuteAsync(async ct =>
+        {
+            var frozen = await preparation.FreezeAsync(Owner, draft.Id, 2, ct);
+            var row = frozen.Rows[0]; var longNote = new string('n', 1000);
+            var oversizedRows = Enumerable.Range(1, 5000).Select(number => row with
+            { RowNumber = number, OperationId = Guid.NewGuid(), Command = row.Command with { Note = longNote }, Original = row.Original with { Note = longNote } }).ToImmutableArray();
+            return await services.GetRequiredService<IImportJobRepository>().CreateAsync(Owner, frozen with { Rows = oversizedRows }, new(Guid.NewGuid(), 2), ct);
+        }, default));
+        Assert.Equal("rows", approvedError.Field); Assert.Equal("The import payload limit is exceeded.", approvedError.Message);
+        Assert.Equal(2, (await preparation.GetDraftAsync(Owner, draft.Id, default)).Version);
+        Assert.Equal(2, await f.Count("importUploads")); Assert.Equal(1, await f.Count("importPreviewRows"));
+        Assert.Equal(0, await f.Count("importJobs")); Assert.Equal(0, await f.Count("importJobRows")); Assert.Equal(0, await f.Count("importJobOperations"));
+    }
     private sealed class InjectedFailure : Exception;
     private static readonly ImportMapping Mapping = new(0, "yyyy-MM-dd", ImportNumberConvention.InvariantDecimal, ImportAmountMode.SignedPositiveIncome, AmountColumn: 1);
     private static UploadStatementCommand Command(Guid account, Guid source) => new(Guid.NewGuid(), source, account, "test.csv", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("date,amount\n2026-10-01,-12\n")));
@@ -163,14 +234,16 @@ public sealed class ImportPreparationMongoTests
     {
         public ServiceProvider Services => services;
         public IMongoDatabase Database => database;
-        public static async Task<Fixture> Create()
+        public static async Task<Fixture> Create(Action<CommandStartedEvent>? commandStarted = null)
         {
             var connection = Environment.GetEnvironmentVariable("LEDGER_MONGO_CONNECTION_STRING") ?? "mongodb://127.0.0.1:27038/?replicaSet=rs0";
-            var client = new MongoClient(connection); var name = "import_preparation_" + Guid.NewGuid().ToString("N"); var database = client.GetDatabase(name);
+            var settings = MongoClientSettings.FromConnectionString(connection);
+            if (commandStarted is not null) settings.ClusterConfigurator = cluster => cluster.Subscribe(commandStarted);
+            var client = new MongoClient(settings); var name = "import_preparation_" + Guid.NewGuid().ToString("N"); var database = client.GetDatabase(name);
             foreach (var collection in new[] { "importSources", "importMappingProfiles", "importDrafts", "importOwnerState", "importUploads", "importPreviewRows", "importClaims", "importFingerprintRevisions" })
                 await database.CreateCollectionAsync(collection, new CreateCollectionOptions { Collation = new Collation("en", strength: CollationStrength.Secondary) });
             var services = new ServiceCollection().AddInfrastructure(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            { ["MongoDb:ConnectionString"] = connection, ["MongoDb:DatabaseName"] = name }).Build()).BuildServiceProvider();
+            { ["MongoDb:ConnectionString"] = connection, ["MongoDb:DatabaseName"] = name }).Build()).AddSingleton<IMongoClient>(client).BuildServiceProvider();
             return new(services, client, database);
         }
         public async Task<(Guid Account, Guid Source)> References(IServiceProvider services, UserIdentity owner)

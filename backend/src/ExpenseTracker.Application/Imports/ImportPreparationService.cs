@@ -208,6 +208,9 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
             var account = await RequireReferences(owner, draft.View.SourceId, draft.View.AccountId, token);
             var rows = (await repository.ReadRowsAsync(owner, draftId, token)).ToList();
             if (rows.Count != draft.View.RowCount) throw new ImportDraftExpiredException();
+            // Resolve the owner-visible category snapshot once inside this transaction.
+            // Keep archived entries so missing and invalid references retain their errors.
+            var categorySnapshot = (await categories.ListAsync(owner, null, true, token)).ToDictionary(category => category.Id);
             var prepared = ImmutableArray.CreateBuilder<ImportPreparedRow>(rows.Count);
             for (var i = 0; i < rows.Count; i++)
             {
@@ -217,7 +220,8 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
                     if (p.Issues.Length > 0 || financial is null || !row.CategoryId.HasValue ||
                         p.CandidateBaseline.CandidateTransactionIds.Length > 0 && p.DuplicateDecision == ImportDuplicateDecision.Unreviewed && p.IdentityReview?.Code != "source_duplicate") throw Invalid("rows");
                     ValidateFinancial(financial, account.Currency.Value);
-                    await RequireCategory(owner, row.CategoryId.Value, financial.TransactionType, token);
+                    if (!categorySnapshot.TryGetValue(row.CategoryId.Value, out var category)) throw new LedgerNotFoundException();
+                    if (category.IsArchived || category.Type != financial.TransactionType) throw Invalid("categoryId");
                 }
                 var operationId = row.OperationId == Guid.Empty ? Guid.NewGuid() : row.OperationId;
                 var command = new CreateTransactionCommand(operationId, draft.View.AccountId, row.CategoryId ?? Guid.Empty,
@@ -225,7 +229,7 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
                     financial?.OccurredOn ?? default, row.Note, financial?.Currency ?? account.Currency.Value, financial?.Merchant);
                 var frozenRow = new ImportPreparedRow(p.RowNumber, operationId, row.SourceIdentityKey, row.FinancialFingerprint ?? "",
                     p.CandidateBaseline, command, p.Original, p.CorrectionApplied, p.Excluded, p.DuplicateDecision);
-                prepared.Add(frozenRow); rows[i] = row with { OperationId = operationId, Prepared = frozenRow };
+                prepared.Add(frozenRow); rows[i] = row with { OperationId = operationId };
             }
             var approved = prepared.ToImmutable();
             var fingerprint = Hash(new { draft.View.Id, draft.View.SourceId, draft.View.AccountId, Version = expectedVersion, Rows = approved });

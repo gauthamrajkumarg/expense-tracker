@@ -1,3 +1,4 @@
+using ExpenseTracker.Application.Categories;
 using System.Collections.Immutable;
 using System.Text;
 using ExpenseTracker.Application.Imports;
@@ -230,6 +231,79 @@ public sealed class ImportPreparationTests
         await f.Service.PreviewAsync(Owner, draft.Id, f.Mapping(1) with { Mapping = f.Mapping(1).Mapping with { NoteColumn = 2 } }, default);
         await Assert.ThrowsAsync<DomainValidationException>(() => f.Service.CorrectAsync(Owner, draft.Id, new(2, [new(1, CategoryId: f.Expense, Note: "fixed")]), default));
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Hard_duplicate_with_unknown_category_can_be_settled_independently_of_new_row(bool exclude)
+    {
+        var f = await Fixture.Create();
+        f.Store.HardMatch = new(ImportIdentityV1.FinancialFingerprint(new(new(2026, 10, 1), "expense", 12, "THB", null)), Guid.NewGuid());
+        f.Store.HardMatchKey = ImportIdentityV1.SourceIdentity(f.Source, "ID-1", "", 1);
+        var expense = (await f.Categories.FindAsync(Owner, f.Expense, default))!;
+        await f.Categories.TryUpdateAsync(Owner, expense.Update("Unique selected", "expense", 1, f.Clock.Now), 1, default);
+        var draft = await f.Service.CreateUploadAsync(Owner, f.Upload("date,amount,category,id\n2026-10-01,-12,Unknown,ID-1\n2026-10-02,-13,Unique selected,ID-2\n"), default);
+        var preview = await f.Service.PreviewAsync(Owner, draft.Id, f.Mapping(1) with { Mapping = f.Mapping(1).Mapping with { CategoryColumn = 2, ExternalIdColumn = 3 } }, default);
+        Assert.Equal(1, preview.IssueCount);
+        var rows = (await f.Service.ListRowsAsync(Owner, draft.Id, null, 50, default)).Rows;
+        Assert.Equal("source_duplicate", rows[0].IdentityReview?.Code);
+        Assert.Equal("category_unresolved", Assert.Single(rows[0].Issues).Code);
+        await Assert.ThrowsAsync<DomainValidationException>(() => f.Service.FreezeAsync(Owner, draft.Id, 2, default));
+        var corrected = await f.Service.CorrectAsync(Owner, draft.Id, new(2, [new(1, CategoryId: exclude ? null : f.Expense, Excluded: exclude)]), default);
+        var frozen = await f.Service.FreezeAsync(Owner, draft.Id, corrected.Version, default);
+        Assert.Equal(2, frozen.Rows.Length); Assert.Equal(exclude, frozen.Rows[0].Excluded);
+        Assert.Equal("13", frozen.Rows[1].Command.Amount);
+    }
+    [Theory]
+    [InlineData("archived")]
+    [InlineData("type")]
+    [InlineData("foreign")]
+    public async Task Freeze_rechecks_category_snapshot_after_preview(string change)
+    {
+        var f = await Fixture.Create();
+        var draft = await f.Service.CreateUploadAsync(Owner, f.Upload(), default);
+        await f.Service.PreviewAsync(Owner, draft.Id, f.Mapping(1), default);
+        var selected = (await f.Categories.FindAsync(Owner, f.Expense, default))!;
+        if (change == "foreign")
+        {
+            var foreign = new UserIdentity("Issuer", "subject");
+            var category = Category.Create(OwnerKey.Create(foreign.Issuer, foreign.Subject), "Foreign", "expense", f.Clock.Now);
+            await f.Categories.CreateAsync(foreign, category, default);
+            var rows = f.Store.Rows[draft.Id].ToArray(); rows[0] = rows[0] with { CategoryId = category.Id }; f.Store.Rows[draft.Id] = rows;
+            await Assert.ThrowsAsync<LedgerNotFoundException>(() => f.Service.FreezeAsync(Owner, draft.Id, 2, default));
+        }
+        else
+        {
+            var updated = change == "archived" ? selected.Archive(1, f.Clock.Now) : selected.Update(selected.Name, "income", 1, f.Clock.Now);
+            Assert.True(await f.Categories.TryUpdateAsync(Owner, updated, 1, default));
+            await Assert.ThrowsAsync<DomainValidationException>(() => f.Service.FreezeAsync(Owner, draft.Id, 2, default));
+        }
+        Assert.Equal(2, (await f.Service.GetDraftAsync(Owner, draft.Id, default)).Version);
+    }
+    [Fact]
+    public async Task Maximum_size_freeze_resolves_categories_once_with_representative_read_latency()
+    {
+        DelayedCategories? measured = null;
+        var f = await Fixture.Create(categories => measured = new DelayedCategories(categories));
+        var csv = "date,amount\n" + string.Concat(Enumerable.Repeat("2026-10-01,-12\n", 5000));
+        var draft = await f.Service.CreateUploadAsync(Owner, f.Upload(csv), default);
+        await f.Service.PreviewAsync(Owner, draft.Id, f.Mapping(1), default);
+        measured!.Reads = 0;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var frozen = await f.Service.FreezeAsync(Owner, draft.Id, 2, deadline.Token);
+        Assert.Equal(5000, frozen.Rows.Length);
+        Assert.InRange(measured.Reads, 1, 2);
+    }
+    private sealed class DelayedCategories(ICategoryRepository inner) : ICategoryRepository
+    {
+        public int Reads;
+        private async Task Delay(CancellationToken ct) { Reads++; await Task.Delay(5, ct); }
+        public async Task<IReadOnlyList<Category>> ListAsync(UserIdentity owner, string? type, bool archived, CancellationToken ct)
+        { await Delay(ct); return await inner.ListAsync(owner, type, archived, ct); }
+        public async Task<Category?> FindAsync(UserIdentity owner, Guid id, CancellationToken ct)
+        { await Delay(ct); return await inner.FindAsync(owner, id, ct); }
+        public Task CreateAsync(UserIdentity owner, Category category, CancellationToken ct) => inner.CreateAsync(owner, category, ct);
+        public Task<bool> TryUpdateAsync(UserIdentity owner, Category category, long version, CancellationToken ct) => inner.TryUpdateAsync(owner, category, version, ct);
+    }
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 10, 24, 0, 0, 0, TimeSpan.Zero);
@@ -239,7 +313,7 @@ public sealed class ImportPreparationTests
     {
         public UploadStatementCommand Upload(string csv = "date,amount\n2026-10-01,-12\n") => new(Guid.NewGuid(), Source, Account, "statement.csv", Convert.ToBase64String(Encoding.UTF8.GetBytes(csv)));
         public PreviewStatementCommand Mapping(long version) => new(version, new(0, "yyyy-MM-dd", ImportNumberConvention.InvariantDecimal, ImportAmountMode.SignedPositiveIncome, AmountColumn: 1), Income, Expense);
-        public static async Task<Fixture> Create()
+        public static async Task<Fixture> Create(Func<ICategoryRepository, ICategoryRepository>? decorate = null)
         {
             var clock = new Clock(); var store = new Store(); var accounts = new InMemoryFinancialAccountRepository(); var categories = new InMemoryCategoryRepository();
             var account = FinancialAccount.Create(OwnerKey.Create(Owner.Issuer, Owner.Subject), "Wallet", "cash", CurrencyCode.Create("THB"), MoneyAmount.Create(0), clock.Now);
@@ -247,7 +321,7 @@ public sealed class ImportPreparationTests
             var expense = Category.Create(OwnerKey.Create(Owner.Issuer, Owner.Subject), "Food", "expense", clock.Now);
             await accounts.CreateAsync(Owner, account, default); await categories.CreateAsync(Owner, income, default); await categories.CreateAsync(Owner, expense, default);
             store.Source = new(Guid.NewGuid(), account.Id, "Bank", 1);
-            return new(new(store, store, store, accounts, categories, new InMemoryLedgerWriteCoordinator(), clock), store, clock, account.Id, store.Source.Id, income.Id, expense.Id, categories);
+            return new(new(store, store, store, accounts, decorate?.Invoke(categories) ?? categories, new InMemoryLedgerWriteCoordinator(), clock), store, clock, account.Id, store.Source.Id, income.Id, expense.Id, categories);
         }
     }
     private sealed class Store : IImportPreparationRepository, IImportSourceRepository, IImportDuplicateReader
@@ -255,7 +329,8 @@ public sealed class ImportPreparationTests
         public ImportSourceView Source = null!;
         public ImportCandidateBaseline Candidates = new(0, []);
         public ImportHardIdentityMatch? HardMatch;
-        public Task<IReadOnlyDictionary<string, ImportHardIdentityMatch>> ReadIdentitiesAsync(UserIdentity owner, Guid account, Guid source, IReadOnlyCollection<string> keys, CancellationToken ct) => Task.FromResult<IReadOnlyDictionary<string, ImportHardIdentityMatch>>(HardMatch is null ? new Dictionary<string, ImportHardIdentityMatch>() : keys.ToDictionary(x => x, _ => HardMatch));
+        public string? HardMatchKey;
+        public Task<IReadOnlyDictionary<string, ImportHardIdentityMatch>> ReadIdentitiesAsync(UserIdentity owner, Guid account, Guid source, IReadOnlyCollection<string> keys, CancellationToken ct) => Task.FromResult<IReadOnlyDictionary<string, ImportHardIdentityMatch>>(HardMatch is null ? new Dictionary<string, ImportHardIdentityMatch>() : keys.Where(x => HardMatchKey is null || x == HardMatchKey).ToDictionary(x => x, _ => HardMatch));
         public Dictionary<Guid, (UserIdentity Owner, ImportDraftData Data)> Drafts = [];
         public Dictionary<Guid, byte[]> Uploads = [];
         public Dictionary<Guid, IReadOnlyList<ImportStoredRow>> Rows = [];

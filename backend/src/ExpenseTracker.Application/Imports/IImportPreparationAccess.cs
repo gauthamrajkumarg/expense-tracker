@@ -41,4 +41,4 @@ public interface IImportPreparationRepository
 public sealed record ImportDraftData(ImportDraftView View, Guid OperationId, string RequestFingerprint, string StatementDigest,
     PreviewStatementCommand? Mapping = null, bool Canceled = false, string? ConfirmationFingerprint = null);
 public sealed record ImportStoredRow(ImportPreviewRow Preview, Guid? CategoryId, string? Note, Guid OperationId,
-    string SourceIdentityKey, string? FinancialFingerprint, ImportPreparedRow? Prepared = null);
+    string SourceIdentityKey, string? FinancialFingerprint);

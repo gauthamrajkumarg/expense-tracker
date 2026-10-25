@@ -237,6 +237,17 @@ function ImportSession({
   }
   async function loadDraft(value: Draft) {
     if (!live()) return;
+    if (value.state === "expired") {
+      clearRecovery(ownerId);
+      setPointer(null);
+      setRecovery(null);
+      uploadBody.current = null;
+      setRestored(false);
+      setDraft(null);
+      setPage(null);
+      reviewed.current.clear();
+      throw new ImportError(410);
+    }
     setDraft(value);
     setSource(value.sourceId);
     setAccount(value.accountId);
