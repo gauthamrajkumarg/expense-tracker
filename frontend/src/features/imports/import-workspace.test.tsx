@@ -467,6 +467,206 @@ it("requires every preview page, blocks unsaved edits and transmits exact financ
     duplicateDecision: "unreviewed",
   });
 });
+it("a results 401 aborts delayed status work and rejects its late successful response", async () => {
+  sessionStorage.setItem(
+    "expense-tracker:import-pointer:owner-a",
+    JSON.stringify({ kind: "job", resourceId: job.id }),
+  );
+  let finishResults!: (response: Response) => void;
+  let finishStatus!: (response: Response) => void;
+  let statusSignal: AbortSignal | undefined;
+  let statuses = 0;
+  let results = 0;
+  installImports(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/rows") && path.includes("/jobs/")) {
+      results++;
+      return new Promise((resolve) => {
+        finishResults = resolve;
+      });
+    }
+    if (path === `/api/imports/jobs/${job.id}`) {
+      if (++statuses === 1) return Response.json({ ...job, state: "running" });
+      statusSignal = request.signal;
+      return new Promise((resolve) => {
+        finishStatus = resolve;
+      });
+    }
+    return undefined;
+  });
+  render(<ImportWorkspace {...props} />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Restore previous import" }),
+  );
+  await waitFor(() => expect(finishStatus).toBeTypeOf("function"), {
+    timeout: 2000,
+  });
+  await act(async () =>
+    finishResults(Response.json({ status: 401 }, { status: 401 })),
+  );
+  await screen.findByRole("link", { name: "Sign in again" });
+  expect(statusSignal?.aborted).toBe(true);
+  await act(async () => finishStatus(Response.json({ ...job, accepted: 99 })));
+  expect(screen.getByText("Import running")).toBeVisible();
+  expect(results).toBe(1);
+});
+it("a delayed terminal result cannot overwrite the newer results after retry", async () => {
+  sessionStorage.setItem(
+    "expense-tracker:import-pointer:owner-a",
+    JSON.stringify({ kind: "job", resourceId: job.id }),
+  );
+  let statuses = 0;
+  let results = 0;
+  let oldSignal: AbortSignal | undefined;
+  let finishOld!: (response: Response) => void;
+  const page = (rowNumber: number, version: number) =>
+    Response.json({
+      jobId: job.id,
+      version,
+      rows: [
+        {
+          rowNumber,
+          outcome: "accepted",
+          correctionApplied: false,
+          reasonCode: null,
+          transactionId: null,
+        },
+      ],
+      continuation: null,
+    });
+  installImports(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/rows") && path.includes("/jobs/")) {
+      results++;
+      if (results === 2) {
+        oldSignal = request.signal;
+        return new Promise((resolve) => {
+          finishOld = resolve;
+        });
+      }
+      return page(results === 1 ? 1 : 2, results === 1 ? 1 : 3);
+    }
+    if (path.endsWith("/retry")) return Response.json({ ...job, version: 3 });
+    if (path === `/api/imports/jobs/${job.id}`)
+      return Response.json(
+        ++statuses === 1
+          ? { ...job, state: "running" }
+          : { ...job, state: "failed", version: 2, retryable: true },
+      );
+    return undefined;
+  });
+  render(<ImportWorkspace {...props} />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Restore previous import" }),
+  );
+  await userEvent.click(
+    await screen.findByRole(
+      "button",
+      { name: "Retry unfinished rows" },
+      { timeout: 2000 },
+    ),
+  );
+  await screen.findByText("Row 2 · accepted");
+  expect(oldSignal?.aborted).toBe(true);
+  await act(async () => finishOld(page(99, 2)));
+  expect(screen.getByText("Row 2 · accepted")).toBeVisible();
+  expect(screen.queryByText("Row 99 · accepted")).not.toBeInTheDocument();
+});
+it("a delayed old job result cannot overwrite a new job after reset", async () => {
+  sessionStorage.setItem(
+    "expense-tracker:import-pointer:owner-a",
+    JSON.stringify({ kind: "job", resourceId: job.id }),
+  );
+  let statuses = 0;
+  let results = 0;
+  let finishOld!: (response: Response) => void;
+  const newJobId = "90000000-0000-4000-8000-000000000001";
+  const resultPage = (id: string, rowNumber: number, version: number) =>
+    Response.json({
+      jobId: id,
+      version,
+      rows: [
+        {
+          rowNumber,
+          outcome: "accepted",
+          correctionApplied: false,
+          reasonCode: null,
+          transactionId: null,
+        },
+      ],
+      continuation: null,
+    });
+  installImports(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === `/api/imports/jobs/${job.id}/rows`) {
+      if (++results === 2)
+        return new Promise((resolve) => {
+          finishOld = resolve;
+        });
+      return resultPage(job.id, 1, 1);
+    }
+    if (path === `/api/imports/jobs/${job.id}`)
+      return Response.json(
+        ++statuses === 1
+          ? { ...job, state: "running" }
+          : { ...job, version: 2 },
+      );
+    if (path.endsWith("/confirm"))
+      return Response.json({ ...job, id: newJobId });
+    if (path === `/api/imports/jobs/${newJobId}/rows`)
+      return resultPage(newJobId, 2, 1);
+    return undefined;
+  });
+  render(<ImportWorkspace {...props} />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Restore previous import" }),
+  );
+  await waitFor(() => expect(finishOld).toBeTypeOf("function"), {
+    timeout: 2000,
+  });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Start another statement" }),
+  );
+  await upload();
+  await preview();
+  await userEvent.click(
+    screen.getByLabelText(/I understand confirmed imports/),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Confirm import" }));
+  await screen.findByText("Row 2 · accepted");
+  await act(async () => finishOld(resultPage(job.id, 99, 2)));
+  expect(screen.getByText("Row 2 · accepted")).toBeVisible();
+  expect(screen.queryByText("Row 99 · accepted")).not.toBeInTheDocument();
+});
+it("allows only one row's unsaved edits and keeps the other editor disabled", async () => {
+  installImports(async (request) =>
+    new URL(request.url).pathname.endsWith("/rows")
+      ? Response.json({
+          draftId: draft.id,
+          version: 2,
+          rows: [row, { ...row, rowNumber: 2 }],
+          continuation: null,
+        })
+      : undefined,
+  );
+  render(<ImportWorkspace {...props} />);
+  await upload();
+  await preview();
+  await userEvent.click(screen.getByText("Correct or review row 1"));
+  await userEvent.click(screen.getByText("Correct or review row 2"));
+  const first = screen.getByRole("group", { name: "Row 1 correction" });
+  const second = screen.getByRole("group", { name: "Row 2 correction" });
+  await userEvent.type(
+    within(first).getByLabelText("Corrected note"),
+    " edited",
+  );
+  expect(within(first).getByLabelText("Corrected note")).toBeEnabled();
+  expect(within(second).getByLabelText("Corrected note")).toBeDisabled();
+  expect(
+    within(second).getByRole("button", { name: "Save row review" }),
+  ).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Change mapping" })).toBeDisabled();
+});
 it("preserves a 401 upload pointer across sign-in and requires explicit original-file reselection", async () => {
   let attempts = 0;
   const requests = installImports(async (request) => {

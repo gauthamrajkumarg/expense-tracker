@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormSummary } from "@/components/ui/field";
 import type { Account, Category } from "@/features/onboarding/adapter";
@@ -68,6 +68,12 @@ function ImportSession({
   const sourceCreateId = useRef<string | null>(null);
   const profileCreateId = useRef<string | null>(null);
   const alive = useRef(false);
+  const authStopped = useRef(false);
+  const [sessionEnded, setSessionEnded] = useState(false);
+  const sessionController = useRef(new AbortController());
+  const currentJob = useRef<Job | null>(null);
+  const resultsGeneration = useRef(0);
+  const resultsController = useRef<AbortController | null>(null);
   const active = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
@@ -77,8 +83,10 @@ function ImportSession({
   });
   useEffect(() => {
     alive.current = true;
+    if (sessionController.current.signal.aborted)
+      sessionController.current = new AbortController();
     void Promise.resolve().then(() => {
-      if (!alive.current) return;
+      if (!live()) return;
       try {
         const saved = readRecovery(ownerId);
         pointer.current = saved;
@@ -99,8 +107,28 @@ function ImportSession({
     });
     return () => {
       alive.current = false;
+      sessionController.current.abort();
+      resultsController.current?.abort();
     };
-  }, [ownerId]);
+  }, [ownerId, sessionController]);
+  function live() {
+    return alive.current && !authStopped.current;
+  }
+  function invalidateResults() {
+    resultsGeneration.current++;
+    resultsController.current?.abort();
+  }
+  const reportError = useCallback((reason: unknown) => {
+    if (!alive.current || authStopped.current) return;
+    if (reason instanceof ImportError && reason.status === 401) {
+      authStopped.current = true;
+      setSessionEnded(true);
+      sessionController.current.abort();
+      resultsGeneration.current++;
+      resultsController.current?.abort();
+    }
+    setError(reason instanceof Error ? reason : new ImportError(0));
+  }, []);
   useEffect(() => {
     if (notice) heading.current?.focus();
   }, [notice]);
@@ -112,33 +140,39 @@ function ImportSession({
     if (!accountId) return;
     const controller = new AbortController();
     importApi
-      .sources(accountId, controller.signal)
+      .sources(
+        accountId,
+        AbortSignal.any([controller.signal, sessionController.current.signal]),
+      )
       .then((value) => {
-        if (!controller.signal.aborted) setSources(value);
+        if (live() && !controller.signal.aborted) setSources(value);
       })
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(reason);
+        if (!controller.signal.aborted) reportError(reason);
       });
     return () => controller.abort();
-  }, [accountId]);
+  }, [accountId, sessionController, reportError]);
   useEffect(() => {
     if (!sourceId) return;
     const controller = new AbortController();
     importApi
-      .profiles(sourceId, controller.signal)
+      .profiles(
+        sourceId,
+        AbortSignal.any([controller.signal, sessionController.current.signal]),
+      )
       .then((value) => {
-        if (!controller.signal.aborted) setProfiles(value);
+        if (live() && !controller.signal.aborted) setProfiles(value);
       })
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(reason);
+        if (!controller.signal.aborted) reportError(reason);
       });
     return () => controller.abort();
-  }, [sourceId]);
+  }, [sourceId, sessionController, reportError]);
   function savePointer(pointer: Recovery) {
     retainRecovery(ownerId, pointer);
     // Keep the current pointer synchronous for error classification before React renders.
     setPointer(pointer);
-    if (alive.current) setRecovery(pointer);
+    if (live()) setRecovery(pointer);
   }
   function setPointer(value: Recovery | null) {
     pointer.current = value;
@@ -148,16 +182,16 @@ function ImportSession({
     setViewVersion((v) => v + 1);
   }
   async function action(task: () => Promise<void>, message: string) {
-    if (active.current || !ready) return;
+    if (active.current || !ready || !live()) return;
     active.current = true;
     setBusy(true);
     setError(null);
     setNotice("");
     try {
       await task();
-      if (alive.current) actionNotice(message);
+      if (live()) actionNotice(message);
     } catch (reason) {
-      if (alive.current) {
+      if (live()) {
         // These statuses are definite rejections. Transport/5xx/401 outcomes keep
         // the original operation for explicit reconciliation after sign-in.
         const saved = pointer.current;
@@ -180,7 +214,7 @@ function ImportSession({
             /* Keep the recoverable pointer if storage becomes unavailable. */
           }
         }
-        setError(reason instanceof Error ? reason : new ImportError(0));
+        reportError(reason);
       }
     } finally {
       active.current = false;
@@ -202,7 +236,7 @@ function ImportSession({
     setPage(value);
   }
   async function loadDraft(value: Draft) {
-    if (!alive.current) return;
+    if (!live()) return;
     setDraft(value);
     setSource(value.sourceId);
     setAccount(value.accountId);
@@ -210,19 +244,54 @@ function ImportSession({
     setPage(null);
     reviewed.current.clear();
     if (value.state === "prepared") {
-      const rows = await importApi.rows(value.id);
-      if (!alive.current) return;
+      const rows = await importApi.rows(
+        value.id,
+        undefined,
+        sessionController.current.signal,
+      );
+      if (!live()) return;
       if (String(rows.version) !== String(value.version))
         throw new ImportError(409);
       acceptPage(rows);
     }
   }
-  async function loadResults(value: Job) {
-    const rows = await importApi.results(value.id);
-    if (alive.current) setResults(rows);
+  async function loadResults(value: Job, cursor?: string) {
+    invalidateResults();
+    const generation = resultsGeneration.current;
+    const controller = new AbortController();
+    resultsController.current = controller;
+    try {
+      const rows = await importApi.results(
+        value.id,
+        cursor,
+        AbortSignal.any([controller.signal, sessionController.current.signal]),
+      );
+      if (
+        !live() ||
+        controller.signal.aborted ||
+        generation !== resultsGeneration.current ||
+        currentJob.current?.id !== value.id ||
+        String(currentJob.current.version) !== String(value.version)
+      )
+        return;
+      if (
+        rows.jobId !== value.id ||
+        String(rows.version) !== String(value.version)
+      )
+        throw new ImportError(409);
+      setResults(rows);
+    } catch (reason) {
+      if (
+        live() &&
+        !controller.signal.aborted &&
+        generation === resultsGeneration.current
+      )
+        reportError(reason);
+    }
   }
   async function finishJob(value: Job) {
-    if (!alive.current) return;
+    if (!live()) return;
+    currentJob.current = value;
     setJob(value);
     setDraft(null);
     setPage(null);
@@ -230,12 +299,12 @@ function ImportSession({
     savePointer({ kind: "job", resourceId: value.id });
     setRestored(false);
     await loadResults(value);
-    if (alive.current) onChanged.current?.();
+    if (live()) onChanged.current?.();
   }
   async function upload(file: File) {
     await action(async () => {
       const base64 = await encodeStatement(file);
-      if (!alive.current) return;
+      if (!live()) return;
       const pointer =
         recovery?.kind === "upload"
           ? recovery
@@ -256,7 +325,7 @@ function ImportSession({
       uploadBody.current = body;
       savePointer(pointer);
       const value = await importApi.upload(body);
-      if (!alive.current) return;
+      if (!live()) return;
       savePointer({ kind: "draft", resourceId: value.id });
       setRestored(false);
       uploadBody.current = null;
@@ -272,7 +341,7 @@ function ImportSession({
             "Select the original file again below to recover this upload with the same operation. A different file will be rejected by the server.",
           );
         const value = await importApi.upload(uploadBody.current);
-        if (!alive.current) return;
+        if (!live()) return;
         savePointer({ kind: "draft", resourceId: value.id });
         uploadBody.current = null;
         setRestored(false);
@@ -287,10 +356,18 @@ function ImportSession({
           : importApi.retry(recovery.resourceId, body));
         await finishJob(value);
       } else if (recovery.kind === "job") {
-        await finishJob(await importApi.job(recovery.resourceId));
+        await finishJob(
+          await importApi.job(
+            recovery.resourceId,
+            sessionController.current.signal,
+          ),
+        );
       } else {
-        const value = await importApi.draft(recovery.resourceId);
-        if (!alive.current) return;
+        const value = await importApi.draft(
+          recovery.resourceId,
+          sessionController.current.signal,
+        );
+        if (!live()) return;
         setRestored(false);
         await loadDraft(value);
       }
@@ -300,7 +377,7 @@ function ImportSession({
     if (!draft) return;
     await action(async () => {
       const value = await importApi.preview(draft.id, request);
-      if (alive.current) await loadDraft(value);
+      if (live()) await loadDraft(value);
     }, "Preview prepared. Review statement.");
   }
   async function correct(correction: Correction) {
@@ -310,7 +387,7 @@ function ImportSession({
         version: draft.version,
         rows: [correction],
       });
-      if (alive.current) await loadDraft(value);
+      if (live()) await loadDraft(value);
     }, "Row review saved. Review the updated preview.");
   }
   async function confirm() {
@@ -334,6 +411,8 @@ function ImportSession({
   async function retry() {
     if (!job) return;
     await action(async () => {
+      invalidateResults();
+      setResults(null);
       const pointer: Recovery = {
         kind: "retry",
         resourceId: job.id,
@@ -353,7 +432,7 @@ function ImportSession({
     recovery?.kind === "upload" ||
     recovery?.kind === "confirm" ||
     recovery?.kind === "retry";
-  const unauthorized = error instanceof ImportError && error.status === 401;
+  const unauthorized = sessionEnded;
   const title = job
     ? job.state === "pending" || job.state === "running"
       ? "Import progress"
@@ -451,7 +530,7 @@ function ImportSession({
                 const value = await (existing
                   ? importApi.updateSource(body)
                   : importApi.createSource(body));
-                if (!alive.current) return;
+                if (!live()) return;
                 sourceCreateId.current = null;
                 setSources((current) => [
                   ...current.filter((s) => s.id !== value.id),
@@ -463,7 +542,7 @@ function ImportSession({
             onArchiveSource={(source) =>
               void action(async () => {
                 await importApi.deleteSource(source);
-                if (alive.current) {
+                if (live()) {
                   setSources((current) =>
                     current.filter((s) => s.id !== source.id),
                   );
@@ -500,7 +579,7 @@ function ImportSession({
                   const value = await (existing
                     ? importApi.updateProfile(body)
                     : importApi.createProfile(body));
-                  if (!alive.current) return;
+                  if (!live()) return;
                   profileCreateId.current = null;
                   setProfiles((current) => [
                     ...current.filter((p) => p.id !== value.id),
@@ -511,7 +590,7 @@ function ImportSession({
               onDeleteProfile={(profile) =>
                 void action(async () => {
                   await importApi.deleteProfile(profile);
-                  if (alive.current)
+                  if (live())
                     setProfiles((current) =>
                       current.filter((p) => p.id !== profile.id),
                     );
@@ -537,8 +616,12 @@ function ImportSession({
               }}
               onPage={(cursor) =>
                 void action(async () => {
-                  const value = await importApi.rows(draft.id, cursor);
-                  if (alive.current) {
+                  const value = await importApi.rows(
+                    draft.id,
+                    cursor,
+                    sessionController.current.signal,
+                  );
+                  if (live()) {
                     if (String(value.version) !== String(draft.version))
                       throw new ImportError(409);
                     acceptPage(value);
@@ -553,7 +636,7 @@ function ImportSession({
             onClick={() =>
               void action(async () => {
                 await importApi.cancel(draft);
-                if (!alive.current) return;
+                if (!live()) return;
                 clearRecovery(ownerId);
                 setRecovery(null);
                 setDraft(null);
@@ -571,26 +654,27 @@ function ImportSession({
           <ImportJobStatus
             key={job.id}
             job={job}
+            halted={sessionEnded}
+            sessionSignal={sessionController.current.signal}
             busy={busy || Boolean(uncertain) || unauthorized}
             onRetry={() => void retry()}
             onUpdate={(value) => {
+              if (!live() || currentJob.current?.id !== value.id) return;
+              currentJob.current = value;
               setJob(value);
               if (value.state === "completed" || value.state === "failed") {
-                void loadResults(value).catch((reason) => {
-                  if (alive.current) setError(reason);
-                });
+                void loadResults(value);
                 onChanged.current?.();
               }
             }}
-            onError={(reason) => setError(reason)}
+            onError={reportError}
           />
           <ImportResults
             page={results}
             busy={busy || unauthorized}
             onPage={(cursor) =>
               void action(async () => {
-                const page = await importApi.results(job.id, cursor);
-                if (alive.current) setResults(page);
+                await loadResults(job, cursor);
               }, "Results page loaded.")
             }
           />
@@ -603,6 +687,8 @@ function ImportSession({
           disabled={busy || unauthorized}
           onClick={() =>
             void action(async () => {
+              invalidateResults();
+              currentJob.current = null;
               clearRecovery(ownerId);
               setRecovery(null);
               setRestored(false);

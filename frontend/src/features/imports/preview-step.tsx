@@ -261,7 +261,8 @@ export function PreviewStep({
   onRemap: () => void;
 }) {
   const [understood, setUnderstood] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [dirtyRow, setDirtyRow] = useState<string | null>(null);
+  const dirty = dirtyRow !== null;
   const unsettled = page?.rows.some(
     (r) =>
       !r.excluded &&
@@ -278,7 +279,7 @@ export function PreviewStep({
         {draft.rowCount} records · {draft.issueCount} server-reported issues.
         Review every page. Original values stay visible alongside corrections.
       </p>
-      <Button variant="ghost" disabled={busy} onClick={onRemap}>
+      <Button variant="ghost" disabled={busy || dirty} onClick={onRemap}>
         Change mapping
       </Button>
       {!page ? (
@@ -290,9 +291,12 @@ export function PreviewStep({
               key={String(row.rowNumber)}
               row={row}
               categories={categories}
-              busy={busy}
+              busy={
+                busy ||
+                (dirtyRow !== null && dirtyRow !== String(row.rowNumber))
+              }
               onSave={onCorrect}
-              onDirty={() => setDirty(true)}
+              onDirty={() => setDirtyRow(String(row.rowNumber))}
             />
           ))}
         </div>
@@ -314,8 +318,9 @@ export function PreviewStep({
       </div>
       {dirty && (
         <p role="status">
-          Save your row review before confirming or changing pages. Reload the
-          first page to discard unsaved edits.
+          Only row {dirtyRow} can be edited until its review is saved. Save
+          before confirming or changing pages. Reload the first page to discard
+          unsaved edits.
         </p>
       )}
       <p>

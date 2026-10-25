@@ -8,12 +8,16 @@ export function ImportJobStatus({
   onError,
   onRetry,
   busy,
+  halted = false,
+  sessionSignal,
 }: {
   job: Job;
   onUpdate: (job: Job) => void;
   onError: (error: ImportError) => void;
   onRetry: () => void;
   busy: boolean;
+  halted?: boolean;
+  sessionSignal?: AbortSignal;
 }) {
   const [round, setRound] = useState(0);
   const [stopped, setStopped] = useState(false);
@@ -22,14 +26,22 @@ export function ImportJobStatus({
     callbacks.current = { onUpdate, onError };
   });
   useEffect(() => {
-    if (job.state !== "pending" && job.state !== "running") return;
+    if (
+      halted ||
+      sessionSignal?.aborted ||
+      (job.state !== "pending" && job.state !== "running")
+    )
+      return;
     const controller = new AbortController();
+    const signal = sessionSignal
+      ? AbortSignal.any([controller.signal, sessionSignal])
+      : controller.signal;
     let timer: ReturnType<typeof setTimeout>;
     let count = 0;
     async function poll() {
       try {
-        const current = await importApi.job(job.id, controller.signal);
-        if (controller.signal.aborted) return;
+        const current = await importApi.job(job.id, signal);
+        if (signal.aborted) return;
         callbacks.current.onUpdate(current);
         if (current.state !== "pending" && current.state !== "running") return;
         count++;
@@ -42,7 +54,7 @@ export function ImportJobStatus({
           Math.min(15_000, 1000 * 2 ** count),
         );
       } catch (error) {
-        if (!controller.signal.aborted) {
+        if (!signal.aborted) {
           setStopped(true);
           callbacks.current.onError(error as ImportError);
         }
@@ -53,7 +65,7 @@ export function ImportJobStatus({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [job.id, job.state, round]);
+  }, [job.id, job.state, round, halted, sessionSignal]);
   return (
     <div className="space-y-4">
       <p role="status" className="font-semibold">
