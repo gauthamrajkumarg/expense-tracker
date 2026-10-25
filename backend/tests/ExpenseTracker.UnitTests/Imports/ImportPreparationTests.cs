@@ -123,6 +123,21 @@ public sealed class ImportPreparationTests
         else Assert.Single((await f.Service.FreezeAsync(Owner, draft.Id, 2, default)).Rows);
     }
     [Fact]
+    public async Task Excluding_a_row_does_not_require_repairing_its_invalid_note()
+    {
+        var f = await Fixture.Create();
+        var draft = await f.Service.CreateUploadAsync(Owner, f.Upload("date,amount,note\n2026-10-01,-12," + new string('n', 1001) + "\n2026-10-02,-13,valid\n"), default);
+        var mapping = f.Mapping(1) with { Mapping = f.Mapping(1).Mapping with { NoteColumn = 2 } };
+        await f.Service.PreviewAsync(Owner, draft.Id, mapping, default);
+
+        var corrected = await f.Service.CorrectAsync(Owner, draft.Id, new(2, [new(1, Excluded: true)]), default);
+        var frozen = await f.Service.FreezeAsync(Owner, draft.Id, corrected.Version, default);
+
+        Assert.Equal(2, frozen.Rows.Length);
+        Assert.True(frozen.Rows[0].Excluded);
+        Assert.False(frozen.Rows[1].Excluded);
+    }
+    [Fact]
     public async Task Unknown_category_requires_explicit_default_acknowledgement_and_preserves_original()
     {
         var f = await Fixture.Create(); var draft = await f.Service.CreateUploadAsync(Owner, f.Upload("date,amount,category\n2026-10-01,-12,Unknown\n"), default);

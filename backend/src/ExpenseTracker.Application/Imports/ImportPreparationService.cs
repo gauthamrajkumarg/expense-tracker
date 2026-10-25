@@ -132,7 +132,20 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
             {
                 var index = rows.FindIndex(x => x.Preview.RowNumber == correction.RowNumber);
                 if (index < 0 || !Enum.IsDefined(correction.DuplicateDecision)) throw Invalid("rows");
-                var current = rows[index]; var proposal = correction.Financial ?? current.Preview.Proposal;
+                var current = rows[index];
+                if (correction.Excluded)
+                {
+                    rows[index] = current with
+                    {
+                        Preview = current.Preview with
+                        {
+                            Excluded = true,
+                            DuplicateDecision = correction.DuplicateDecision
+                        }
+                    };
+                    continue;
+                }
+                var proposal = correction.Financial ?? current.Preview.Proposal;
                 var note = correction.Note ?? current.Note;
                 if (note?.Length > 1000) throw Invalid("note");
                 if (proposal is null && correction.Note is not null)
