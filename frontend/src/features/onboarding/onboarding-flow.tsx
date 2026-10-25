@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { AccountFields, AccountForm } from "@/features/accounts/account-form";
 import { CategoryManager } from "@/features/categories/category-manager";
 import { TransactionWorkspace } from "@/features/transactions/transaction-workspace";
+import { ImportWorkspace } from "@/features/imports/import-workspace";
 import { ProfileMaintenance } from "./profile-maintenance";
 import { AccountMaintenance } from "@/features/accounts/account-maintenance";
 import {
@@ -216,11 +217,19 @@ export function OnboardingFlow({
               )
             }
           />
-          <TransactionWorkspace
-            key={data.profile.id}
+          <div id="transactions">
+            <TransactionWorkspace
+              key={data.profile.id}
+              ownerId={data.profile.id}
+              homeCurrency={data.profile.homeCurrency ?? ""}
+              revision={revision}
+            />
+          </div>
+          <ImportWorkspace
             ownerId={data.profile.id}
-            homeCurrency={data.profile.homeCurrency ?? ""}
-            revision={revision}
+            accounts={data.accounts}
+            categories={data.categories}
+            onLedgerChanged={() => setRevision((value) => value + 1)}
           />
         </section>
         <section
@@ -301,7 +310,20 @@ export function OnboardingFlow({
           </p>
           <CategoryManager
             initialCategories={data.categories}
-            onChanged={() => setRevision((value) => value + 1)}
+            onChanged={() => {
+              setRevision((value) => value + 1);
+              void ledgerApi
+                .categories()
+                .then((categories) => {
+                  if (mounted.current)
+                    setData((current) =>
+                      current ? { ...current, categories } : current,
+                    );
+                })
+                .catch(() => {
+                  // Existing values remain visible; the server validates imports.
+                });
+            }}
           />
         </section>
       </div>
