@@ -34,6 +34,21 @@ class PlatformContractTests(unittest.TestCase):
         cls.compose = load_compose_contract(ROOT / "compose.yaml")
         cls.raw = json.loads((ROOT / "compose.yaml").read_text(encoding="utf-8"))
 
+    def test_live_mongo_gate_covers_ledger_and_import_persistence(self) -> None:
+        workflow = (ROOT / ".github/workflows/platform-ci.yml").read_text(encoding="utf-8")
+        selections = re.findall(r"dotnet test tests/ExpenseTracker.IntegrationTests --filter '([^']+)'", workflow)
+        self.assertEqual(len(selections), 1, "Require one live Mongo union after Compose health")
+        self.assertEqual(set(selections[0].split("|")), {
+            "FullyQualifiedName~" + suite for suite in (
+                "LedgerMongoIntegrationTests", "ExchangeRateMongoIntegrationTests",
+                "TransactionNormalizationMongoTests", "DemoDataMongoTests",
+                "ImportPreparationMongoTests", "ImportCommitMongoTests", "ImportJobsMongoTests",
+            )
+        })
+        self.assertIn("--env LEDGER_LIVE_TESTS=1", workflow)
+        self.assertIn("--env LEDGER_MONGO_CONNECTION_STRING", workflow)
+        self.assertLess(workflow.index("Start transaction-capable Compose Mongo"), workflow.index(selections[0]))
+
     def test_docker_compose_renders_supplied_file(self) -> None:
         if not shutil.which("docker"):
             if os.getenv("CI"):
