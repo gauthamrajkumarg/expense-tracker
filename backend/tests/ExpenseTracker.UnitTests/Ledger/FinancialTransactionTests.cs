@@ -56,4 +56,21 @@ public sealed class FinancialTransactionTests
         Assert.Throws<LedgerConflictException>(() => transaction.Update(Account, Category, "expense", MoneyAmount.Create(2), new(2026, 10, 6), null, 2, Now));
         Assert.Throws<LedgerConflictException>(() => transaction.Delete(2, Now));
     }
+
+    [Fact]
+    public void Explicit_rule_assignment_is_tracked_and_a_later_manual_edit_clears_it()
+    {
+        var transaction = FinancialTransaction.Create(Owner, Account, Category, "expense", MoneyAmount.Create(1),
+            new(2026, 10, 6), null, Now, assignmentSource: "import");
+        var ruleId = Guid.NewGuid();
+
+        var categorized = transaction.AssignCategory(Category, ruleId, 1, Now);
+        Assert.Equal("rule", categorized.CategoryAssignmentSource);
+        Assert.Equal(ruleId, categorized.AppliedRuleId);
+
+        var corrected = categorized.Update(Account, Category, "expense", MoneyAmount.Create(2),
+            new(2026, 10, 6), null, 2, Now);
+        Assert.Equal("manual", corrected.CategoryAssignmentSource);
+        Assert.Null(corrected.AppliedRuleId);
+    }
 }

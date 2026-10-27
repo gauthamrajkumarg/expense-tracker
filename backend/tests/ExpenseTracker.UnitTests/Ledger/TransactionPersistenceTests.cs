@@ -43,6 +43,28 @@ public sealed class TransactionPersistenceTests
         Assert.Equal(7, update["version"].AsInt64); Assert.False(update["isDeleted"].AsBoolean);
     }
 
+    [Fact]
+    public void Document_preserves_rule_assignment_and_legacy_rows_default_to_manual()
+    {
+        var owner = OwnerKey.Create("issuer", "owner"); var now = DateTimeOffset.UtcNow;
+        var account = FinancialAccount.Create(owner, "Wallet", "cash", CurrencyCode.Create("USD"), MoneyAmount.Create(0), now);
+        var category = Category.Create(owner, "Food", "expense", now);
+        var ruleId = Guid.NewGuid();
+        var transaction = FinancialTransaction.Create(owner, account, category, "expense", MoneyAmount.Create(1),
+            new(2026, 10, 27), null, now).AssignCategory(category, ruleId, 1, now);
+
+        var bson = TransactionDocument.FromDomain(transaction).ToBsonDocument();
+        var restored = BsonSerializer.Deserialize<TransactionDocument>(bson).ToDomain();
+        Assert.Equal("rule", restored.CategoryAssignmentSource);
+        Assert.Equal(ruleId, restored.AppliedRuleId);
+
+        bson.Remove("categoryAssignmentSource");
+        bson.Remove("appliedRuleId");
+        var legacy = BsonSerializer.Deserialize<TransactionDocument>(bson).ToDomain();
+        Assert.Equal("manual", legacy.CategoryAssignmentSource);
+        Assert.Null(legacy.AppliedRuleId);
+    }
+
     private static BsonDocument Render(FilterDefinition<TransactionDocument> filter) =>
         filter.Render(new RenderArgs<TransactionDocument>(BsonSerializer.SerializerRegistry.GetSerializer<TransactionDocument>(), BsonSerializer.SerializerRegistry));
 }
