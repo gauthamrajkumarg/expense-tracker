@@ -20,8 +20,12 @@ public sealed class CategorizationApiTests
         using var other = Client(factory, "other");
         using var createdResponse = await owner.PostAsJsonAsync("/api/categorization-rules", new
         {
-            name = "Coffee", matchField = "merchant", matchText = "coffee", transactionType = "expense",
-            categoryId = OtherExpense, priority = 10
+            name = "Coffee",
+            matchField = "merchant",
+            matchText = "coffee",
+            transactionType = "expense",
+            categoryId = OtherExpense,
+            priority = 10
         });
         Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
         var created = await createdResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();

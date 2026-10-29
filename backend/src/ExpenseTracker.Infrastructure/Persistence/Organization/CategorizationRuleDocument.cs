@@ -22,10 +22,18 @@ public sealed class CategorizationRuleDocument
 
     public static CategorizationRuleDocument FromDomain(CategorizationRule rule) => new()
     {
-        Id = rule.Id.ToString("D"), Owner = LedgerOwnerDocument.FromDomain(rule.OwnerKey), Name = rule.Name,
-        MatchField = rule.MatchField, MatchText = rule.MatchText, TransactionType = rule.TransactionType,
-        CategoryId = rule.CategoryId.ToString("D"), Priority = rule.Priority, IsEnabled = rule.IsEnabled,
-        CreatedAt = rule.CreatedAt.UtcDateTime, UpdatedAt = rule.UpdatedAt.UtcDateTime, Version = rule.Version
+        Id = rule.Id.ToString("D"),
+        Owner = LedgerOwnerDocument.FromDomain(rule.OwnerKey),
+        Name = rule.Name,
+        MatchField = rule.MatchField,
+        MatchText = rule.MatchText,
+        TransactionType = rule.TransactionType,
+        CategoryId = rule.CategoryId.ToString("D"),
+        Priority = rule.Priority,
+        IsEnabled = rule.IsEnabled,
+        CreatedAt = rule.CreatedAt.UtcDateTime,
+        UpdatedAt = rule.UpdatedAt.UtcDateTime,
+        Version = rule.Version
     };
 
     public CategorizationRule ToDomain() => CategorizationRule.Rehydrate(Guid.Parse(Id), Owner.ToDomain(), Name,

@@ -14,8 +14,15 @@ public sealed class MonthlyBudgetDocument
     [BsonElement("updatedAt")] public DateTime UpdatedAt { get; init; }
     [BsonElement("version")] public long Version { get; init; }
     public static MonthlyBudgetDocument FromDomain(LedgerOwnerDocument owner, MonthlyBudget budget) => new()
-    { Id = budget.Id.ToString("D"), Owner = owner, Month = budget.Month, Amount = budget.Amount,
-        CreatedAt = budget.CreatedAt.UtcDateTime, UpdatedAt = budget.UpdatedAt.UtcDateTime, Version = budget.Version };
+    {
+        Id = budget.Id.ToString("D"),
+        Owner = owner,
+        Month = budget.Month,
+        Amount = budget.Amount,
+        CreatedAt = budget.CreatedAt.UtcDateTime,
+        UpdatedAt = budget.UpdatedAt.UtcDateTime,
+        Version = budget.Version
+    };
     public MonthlyBudget ToDomain() => MonthlyBudget.Rehydrate(Guid.Parse(Id), Month, Amount,
         new DateTimeOffset(CreatedAt, TimeSpan.Zero), new DateTimeOffset(UpdatedAt, TimeSpan.Zero), Version);
 }

@@ -25,8 +25,13 @@ public sealed class UserDataExportService(IUserDataExportReader reader, TimeProv
             }
             var manifest = zip.CreateEntry("manifest.json");
             await using var manifestStream = manifest.Open();
-            await JsonSerializer.SerializeAsync(manifestStream, new { schemaVersion = 1, exportedAt = clock.GetUtcNow(), data.HomeCurrency,
-                files = data.Files.ToDictionary(x => x.Key + ".csv", x => x.Value.Count) }, cancellationToken: ct);
+            await JsonSerializer.SerializeAsync(manifestStream, new
+            {
+                schemaVersion = 1,
+                exportedAt = clock.GetUtcNow(),
+                data.HomeCurrency,
+                files = data.Files.ToDictionary(x => x.Key + ".csv", x => x.Value.Count)
+            }, cancellationToken: ct);
         }
         return output.ToArray();
     }
