@@ -216,15 +216,16 @@ export function OnboardingFlow({
             <h2 id={`${id}-monthly`} className="text-2xl font-bold">
               Monthly view
             </h2>
-            <InsightDashboard />
+            <InsightDashboard revision={revision} />
           </section>
           <ProfileMaintenance
             profile={data.profile}
-            onChanged={(profile) =>
+            onChanged={(profile) => {
               setData((current) =>
                 current ? { ...current, profile } : current,
-              )
-            }
+              );
+              setRevision((value) => value + 1);
+            }}
           />
           <div id="transactions">
             <TransactionWorkspace
@@ -232,6 +233,7 @@ export function OnboardingFlow({
               ownerId={data.profile.id}
               homeCurrency={data.profile.homeCurrency ?? ""}
               revision={revision}
+              onLedgerChanged={() => setRevision((value) => value + 1)}
             />
           </div>
           <ImportWorkspace

@@ -24,7 +24,8 @@ public sealed record FinancialTransaction
         if (merchant?.Length > 200 || merchant?.Any(char.IsControl) == true)
             throw new DomainValidationException("merchant", "Merchant must contain at most 200 characters without control characters.");
         if (categoryAssignmentSource is not ("manual" or "import" or "rule")
-            || (categoryAssignmentSource == "rule") != appliedRuleId.HasValue)
+            || (categoryAssignmentSource == "rule" && !appliedRuleId.HasValue)
+            || (categoryAssignmentSource == "import" && appliedRuleId.HasValue))
             throw new DomainValidationException("categoryAssignmentSource", "Category assignment provenance is invalid.");
         Id = id; OwnerKey = ownerKey; AccountId = accountId; CategoryId = categoryId; TransactionType = transactionType;
         Amount = amount; Currency = currency; OccurredOn = occurredOn; Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
@@ -69,7 +70,7 @@ public sealed record FinancialTransaction
             allowArchivedAccount: account.Id == AccountId,
             allowArchivedCategory: category.Id == CategoryId);
         return new(Id, OwnerKey, account.Id, category.Id, transactionType, amount, account.Currency, occurredOn,
-            note, false, CreatedAt, now, checked(Version + 1), merchant, "manual");
+            note, false, CreatedAt, now, checked(Version + 1), merchant, "manual", AppliedRuleId);
     }
 
     public FinancialTransaction AssignCategory(Category category, Guid ruleId, long expectedVersion, DateTimeOffset now)

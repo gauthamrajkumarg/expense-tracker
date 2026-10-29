@@ -7,15 +7,19 @@ namespace ExpenseTracker.Infrastructure.Persistence.Exports;
 
 public sealed class MongoUserDataExportReader(IMongoDatabase database) : IUserDataExportReader
 {
-    private static readonly string[] Collections = ["accounts", "categories", "transactions", "transactionNormalizations", "importSources", "importProfiles", "importJobs", "categorizationRules", "monthlyBudgets"];
+    private static readonly string[] Collections = ["accounts", "categories", "transactions", "transactionNormalizations", "importSources", "importMappingProfiles", "importJobs", "categorizationRules", "monthlyBudgets"];
     public async Task<UserDataExport> ReadAsync(UserIdentity owner, CancellationToken ct)
     {
         var result = new Dictionary<string, IReadOnlyList<IReadOnlyDictionary<string, string?>>>(StringComparer.Ordinal);
         foreach (var name in Collections)
         {
             var collection = database.GetCollection<BsonDocument>(name);
-            var filter = Builders<BsonDocument>.Filter.Eq("owner.issuer", owner.Issuer) & Builders<BsonDocument>.Filter.Eq("owner.subject", owner.Subject);
-            var rows = await collection.Find(filter).Limit(100_000).ToListAsync(ct);
+            var owned = Builders<BsonDocument>.Filter.Eq("owner.issuer", owner.Issuer) & Builders<BsonDocument>.Filter.Eq("owner.subject", owner.Subject);
+            var filter = name == "categories"
+                ? owned | Builders<BsonDocument>.Filter.Eq("owner", BsonNull.Value)
+                : owned;
+            var rows = await collection.Find(filter).Limit(100_001).ToListAsync(ct);
+            if (rows.Count > 100_000) throw new InvalidOperationException($"Export collection '{name}' exceeds the supported limit.");
             result[name] = rows.Select(row => (IReadOnlyDictionary<string, string?>)row.Elements
                 .Where(x => x.Name is not "owner" and not "rawBytes" and not "base64")
                 .ToDictionary(x => x.Name, x => x.Value.IsBsonNull ? null : x.Value.ToString(), StringComparer.Ordinal)).ToArray();

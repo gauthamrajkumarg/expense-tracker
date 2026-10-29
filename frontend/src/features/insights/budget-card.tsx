@@ -13,17 +13,16 @@ const money = (value: number) =>
 export function BudgetCard({
   month,
   expense,
-  currency,
   initial,
 }: {
   month: string;
   expense: string;
-  currency: string;
   initial: MonthlyBudget | null;
 }) {
   const [budget, setBudget] = useState(initial);
   const [amount, setAmount] = useState(initial?.amount ?? "");
   const [notice, setNotice] = useState("");
+  const [pending, setPending] = useState(false);
   const over = budget ? Number(expense) - Number(budget.amount) : 0;
   return (
     <Card className="space-y-3">
@@ -35,20 +34,32 @@ export function BudgetCard({
         />
       </Field>
       <Button
-        onClick={() =>
-          void saveBudget(month, amount, budget).then((value) => {
-            setBudget(value);
-            setNotice("Budget saved.");
-          })
-        }
+        disabled={pending}
+        onClick={() => {
+          if (pending) return;
+          setPending(true);
+          setNotice("");
+          void saveBudget(month, amount.replaceAll(",", ""), budget)
+            .then((value) => {
+              setBudget(value);
+              setAmount(value.amount);
+              setNotice("Budget saved.");
+            })
+            .catch(() =>
+              setNotice(
+                "Budget was not saved. Reload the month and try again.",
+              ),
+            )
+            .finally(() => setPending(false));
+        }}
       >
-        Save budget
+        {pending ? "Saving budget…" : "Save budget"}
       </Button>
       {budget && (
         <p>
           {over > 0
-            ? `Over budget by ${currency} ${money(over)}.`
-            : `Within budget by ${currency} ${money(Math.abs(over))}.`}
+            ? `Over budget by ${budget.currency} ${money(over)}.`
+            : `Within budget by ${budget.currency} ${money(Math.abs(over))}.`}
         </p>
       )}
       <p role="status">{notice}</p>

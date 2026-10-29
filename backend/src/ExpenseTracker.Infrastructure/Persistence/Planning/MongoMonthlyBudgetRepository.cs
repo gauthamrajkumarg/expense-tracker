@@ -19,7 +19,12 @@ public sealed class MongoMonthlyBudgetRepository(IMongoDatabase database) : IMon
     public async Task<MonthlyBudget?> FindAsync(UserIdentity owner, string month, CancellationToken ct)
     { await EnsureIndexAsync(ct); return (await collection.Find(Owner(owner) & Builders<MonthlyBudgetDocument>.Filter.Eq(x => x.Month, month)).FirstOrDefaultAsync(ct))?.ToDomain(); }
     public async Task CreateAsync(UserIdentity owner, MonthlyBudget budget, CancellationToken ct)
-    { await EnsureIndexAsync(ct); await collection.InsertOneAsync(MonthlyBudgetDocument.FromDomain(LedgerOwnerDocument.FromDomain(OwnerKey.Create(owner.Issuer, owner.Subject)), budget), cancellationToken: ct); }
+    {
+        await EnsureIndexAsync(ct);
+        try { await collection.InsertOneAsync(MonthlyBudgetDocument.FromDomain(LedgerOwnerDocument.FromDomain(OwnerKey.Create(owner.Issuer, owner.Subject)), budget), cancellationToken: ct); }
+        catch (MongoWriteException error) when (error.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        { throw new LedgerConflictException("A budget already exists for this month."); }
+    }
     public async Task<bool> TryUpdateAsync(UserIdentity owner, MonthlyBudget budget, long expectedVersion, CancellationToken ct)
     {
         await EnsureIndexAsync(ct); return (await collection.ReplaceOneAsync(Owner(owner) & Builders<MonthlyBudgetDocument>.Filter.Eq(x => x.Id, budget.Id.ToString("D")) & Builders<MonthlyBudgetDocument>.Filter.Eq(x => x.Version, expectedVersion),

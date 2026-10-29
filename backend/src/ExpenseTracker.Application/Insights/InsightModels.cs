@@ -16,8 +16,9 @@ public readonly record struct YearMonth(int Year, int Month)
 }
 
 public sealed record InsightTransaction(DateOnly OccurredOn, string TransactionType, string Amount,
-    string Currency, string? NormalizedAmount, string HomeCurrency, string Category, bool IsDeleted = false);
-public sealed record InsightAccount(string OpeningBalance, bool IsArchived);
+    string Currency, string? NormalizedAmount, string HomeCurrency, string Category, bool IsDeleted = false,
+    Guid? AccountId = null);
+public sealed record InsightAccount(string OpeningBalance, bool IsArchived, string? Currency = null, Guid? Id = null);
 public sealed record InsightSourceData(string HomeCurrency, IReadOnlyList<InsightTransaction> Transactions,
     IReadOnlyList<InsightAccount> Accounts);
 public sealed record InsightTotal(string Key, string Income, string Expense);

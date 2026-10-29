@@ -29,7 +29,10 @@ public sealed class MongoCategorizationRepository(IMongoDatabase database, Ledge
     }
     public async Task CreateRuleAsync(UserIdentity owner, CategorizationRule rule, CancellationToken ct)
     {
-        EnsureOwner(owner, rule); await indexes.EnsureAsync(ct); await rules.InsertOneAsync(CategorizationRuleDocument.FromDomain(rule), cancellationToken: ct);
+        EnsureOwner(owner, rule); await indexes.EnsureAsync(ct);
+        try { await rules.InsertOneAsync(CategorizationRuleDocument.FromDomain(rule), cancellationToken: ct); }
+        catch (MongoWriteException error) when (error.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        { throw new LedgerConflictException("A categorization rule with these values already exists."); }
     }
     public async Task<bool> TryUpdateRuleAsync(UserIdentity owner, CategorizationRule rule, long expectedVersion, CancellationToken ct)
     {
@@ -41,7 +44,8 @@ public sealed class MongoCategorizationRepository(IMongoDatabase database, Ledge
     {
         await indexes.EnsureAsync(ct);
         var filter = MongoTransactionRepository.OwnerFilter(owner) & Builders<TransactionDocument>.Filter.Eq(x => x.IsDeleted, false) & Builders<TransactionDocument>.Filter.Eq(x => x.TransactionType, type);
-        var rows = await transactions.Find(filter, new FindOptions { Collation = Collation.Simple }).Limit(5000).ToListAsync(ct);
+        var rows = await transactions.Find(filter, new FindOptions { Collation = Collation.Simple }).Limit(5001).ToListAsync(ct);
+        if (rows.Count > 5000) throw new InvalidOperationException("Categorization candidate set exceeds the supported limit.");
         return rows.Select(x => x.ToDomain()).ToArray();
     }
     public async Task<bool> TryAssignAsync(UserIdentity owner, Guid id, long version, Category category, Guid ruleId, DateTimeOffset now, CancellationToken ct)

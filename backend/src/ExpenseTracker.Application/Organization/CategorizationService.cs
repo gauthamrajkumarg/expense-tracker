@@ -66,7 +66,8 @@ public sealed class CategorizationService(ICategorizationRepository repository, 
         var applied = 0;
         foreach (var transaction in matches)
         {
-            if (transaction.AppliedRuleId == rule.Id) continue;
+            if (transaction.AppliedRuleId == rule.Id &&
+                (transaction.CategoryAssignmentSource == "manual" || transaction.CategoryId == rule.CategoryId)) continue;
             if (await repository.TryAssignAsync(owner, transaction.Id, transaction.Version, category, rule.Id,
                 timeProvider.GetUtcNow(), cancellationToken)) applied++;
         }

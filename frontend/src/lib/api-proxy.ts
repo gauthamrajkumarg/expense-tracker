@@ -552,9 +552,11 @@ export async function proxyApiRequest(
   const responseHeaders = new Headers(RESPONSE_HEADERS);
   const noBody = method === "HEAD" || [204, 205, 304].includes(status);
   const contentType = upstream.headers.get("content-type");
+  const ownerExport = new URL(request.url).pathname === "/api/export";
   if (
     !noBody &&
     contentType &&
+    !(ownerExport && /^application\/zip(?:;|$)/i.test(contentType)) &&
     !/^(?:application\/(?:json|[\w.-]+\+json)|text\/plain)(?:;|$)/i.test(
       contentType,
     )
@@ -566,10 +568,16 @@ export async function proxyApiRequest(
   if (!noBody)
     responseHeaders.set(
       "content-type",
-      /^text\/plain(?:;|$)/i.test(contentType ?? "")
-        ? "text/plain; charset=utf-8"
-        : "application/json",
+      ownerExport && /^application\/zip(?:;|$)/i.test(contentType ?? "")
+        ? "application/zip"
+        : /^text\/plain(?:;|$)/i.test(contentType ?? "")
+          ? "text/plain; charset=utf-8"
+          : "application/json",
     );
+  if (ownerExport) {
+    const disposition = upstream.headers.get("content-disposition");
+    if (disposition) responseHeaders.set("content-disposition", disposition);
+  }
   let body = null;
   if (noBody || !upstream.body) {
     discard(upstream.body);

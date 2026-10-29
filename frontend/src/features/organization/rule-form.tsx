@@ -83,12 +83,42 @@ export function RuleForm({
           }
         >
           {categories
-            .filter((item) => item.status === "active")
+            .filter(
+              (item) =>
+                item.status === "active" &&
+                item.transactionType === value.transactionType,
+            )
             .map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
               </option>
             ))}
+        </Select>
+      </Field>
+      <Field
+        id={`${id}-type`}
+        label="Transaction type"
+        error={errors.transactionType?.join(" ")}
+      >
+        <Select
+          name="transactionType"
+          value={value.transactionType}
+          onChange={(event) => {
+            const transactionType = event.target.value;
+            onChange({
+              ...value,
+              transactionType,
+              categoryId:
+                categories.find(
+                  (item) =>
+                    item.status === "active" &&
+                    item.transactionType === transactionType,
+                )?.id ?? "",
+            });
+          }}
+        >
+          <option value="expense">Expense</option>
+          <option value="income">Income</option>
         </Select>
       </Field>
       <Field

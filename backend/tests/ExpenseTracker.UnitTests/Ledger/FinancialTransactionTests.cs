@@ -58,7 +58,7 @@ public sealed class FinancialTransactionTests
     }
 
     [Fact]
-    public void Explicit_rule_assignment_is_tracked_and_a_later_manual_edit_clears_it()
+    public void Explicit_rule_assignment_is_tracked_and_a_later_manual_edit_protects_the_correction()
     {
         var transaction = FinancialTransaction.Create(Owner, Account, Category, "expense", MoneyAmount.Create(1),
             new(2026, 10, 6), null, Now, assignmentSource: "import");
@@ -71,6 +71,6 @@ public sealed class FinancialTransactionTests
         var corrected = categorized.Update(Account, Category, "expense", MoneyAmount.Create(2),
             new(2026, 10, 6), null, 2, Now);
         Assert.Equal("manual", corrected.CategoryAssignmentSource);
-        Assert.Null(corrected.AppliedRuleId);
+        Assert.Equal(ruleId, corrected.AppliedRuleId);
     }
 }

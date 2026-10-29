@@ -60,6 +60,31 @@ public sealed class MonthlyInsightServiceTests
         Assert.False(result.Runway.RequiresManualExpense);
     }
 
+    [Fact]
+    public async Task Runway_excludes_archived_accounts_foreign_opening_balances_and_incomplete_history()
+    {
+        var active = Guid.NewGuid();
+        var archived = Guid.NewGuid();
+        var repository = new FakeInsights(
+            [
+                new InsightTransaction(new DateOnly(2026, 9, 2), "expense", "100", "THB", "100", "THB", "Food", AccountId: active),
+                new InsightTransaction(new DateOnly(2026, 9, 3), "expense", "10", "USD", null, "THB", "Food", AccountId: active),
+                new InsightTransaction(new DateOnly(2026, 10, 2), "income", "999", "THB", "999", "THB", "Salary", AccountId: archived),
+            ],
+            [
+                new InsightAccount("500", false, "THB", active),
+                new InsightAccount("1000", true, "THB", archived),
+                new InsightAccount("20", false, "USD", Guid.NewGuid()),
+            ]);
+
+        var result = await new MonthlyInsightService(repository).GetAsync(Owner, YearMonth.Parse("2026-10"), null, default);
+
+        Assert.Equal("400", result.Runway.LiquidBalance);
+        Assert.Null(result.Runway.MonthlyExpense);
+        Assert.True(result.IsPartial);
+        Assert.Equal(2, result.ExcludedCount);
+    }
+
     private sealed class FakeInsights(IReadOnlyList<InsightTransaction> transactions, IReadOnlyList<InsightAccount> accounts) : IInsightRepository
     {
         public Task<InsightSourceData> ReadAsync(UserIdentity owner, DateOnly through, CancellationToken cancellationToken) =>

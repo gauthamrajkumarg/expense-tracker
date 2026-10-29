@@ -227,6 +227,7 @@ export async function installLedger(
         id: "80000000-0000-4000-8000-000000000001",
         month: path.split("/").at(-1)!,
         amount: body.amount,
+        currency: currentProfile.homeCurrency ?? "THB",
         updatedAt: stamp,
         version: monthlyBudget ? Number(monthlyBudget.version) + 1 : 1,
       };

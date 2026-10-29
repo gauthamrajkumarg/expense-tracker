@@ -1,11 +1,12 @@
 using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Application.Insights;
+using ExpenseTracker.Application.Profiles;
 using ExpenseTracker.Domain.Common;
 using ExpenseTracker.Domain.Planning;
 
 namespace ExpenseTracker.Application.Planning;
 
-public sealed class MonthlyBudgetService(IMonthlyBudgetRepository repository, TimeProvider clock)
+public sealed class MonthlyBudgetService(IMonthlyBudgetRepository repository, IUserProfileRepository profiles, TimeProvider clock)
 {
     public Task<MonthlyBudget?> GetAsync(UserIdentity owner, string month, CancellationToken ct)
     {
@@ -20,7 +21,9 @@ public sealed class MonthlyBudgetService(IMonthlyBudgetRepository repository, Ti
         if (current is null)
         {
             if (version is not null and not 0) throw new LedgerConflictException("The budget does not exist at that version.");
-            var created = MonthlyBudget.Create(Guid.NewGuid(), month, amount, clock.GetUtcNow());
+            var profile = await profiles.FindAsync(owner, ct) ?? throw new InvalidOperationException("A profile is required for budgets.");
+            var currency = profile.HomeCurrency?.Value ?? throw new InvalidOperationException("A home currency is required for budgets.");
+            var created = MonthlyBudget.Create(Guid.NewGuid(), month, amount, clock.GetUtcNow(), currency);
             await repository.CreateAsync(owner, created, ct);
             return created;
         }

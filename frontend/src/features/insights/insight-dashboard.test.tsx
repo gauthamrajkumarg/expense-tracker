@@ -40,6 +40,7 @@ it("shows API totals, partial-data basis, saves budget, and changes the runway a
       id: "budget-1",
       month: "2026-10",
       amount: "900",
+      currency: "THB",
       updatedAt: "2026-10-01T00:00:00Z",
       version: 1,
     };

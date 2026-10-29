@@ -916,6 +916,7 @@ export interface components {
       id: string;
       month: string;
       amount: string;
+      currency: string;
       /** Format: date-time */
       updatedAt: string;
       /** Format: int64 */

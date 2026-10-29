@@ -133,7 +133,7 @@ public sealed class CategorizationServiceTests
             Guid ruleId, DateTimeOffset now, CancellationToken ct)
         {
             var index = Transactions.FindIndex(x => x.Id == transactionId && x.OwnerKey == Key(owner) && x.Version == expectedVersion);
-            if (index < 0 || Transactions[index].AppliedRuleId == ruleId) return Task.FromResult(false);
+            if (index < 0) return Task.FromResult(false);
             Transactions[index] = Transactions[index].AssignCategory(category, ruleId, expectedVersion, now);
             Assignments.Add(transactionId);
             return Task.FromResult(true);

@@ -9,7 +9,9 @@ public sealed class MonthlyInsightService(IInsightRepository repository)
         CancellationToken cancellationToken)
     {
         var source = await repository.ReadAsync(owner, month.End, cancellationToken);
-        var rows = source.Transactions.Where(x => !x.IsDeleted && x.OccurredOn >= month.Start && x.OccurredOn <= month.End).ToArray();
+        var activeAccountIds = source.Accounts.Where(x => !x.IsArchived && x.Id.HasValue).Select(x => x.Id!.Value).ToHashSet();
+        bool IsActive(InsightTransaction transaction) => transaction.AccountId is null || activeAccountIds.Contains(transaction.AccountId.Value);
+        var rows = source.Transactions.Where(x => !x.IsDeleted && IsActive(x) && x.OccurredOn >= month.Start && x.OccurredOn <= month.End).ToArray();
         var included = rows.Where(x => x.NormalizedAmount is not null).ToArray();
         static ExactDecimal Sum(IEnumerable<InsightTransaction> rows, string type, Func<InsightTransaction, string?> amount) =>
             rows.Where(x => x.TransactionType == type).Aggregate(ExactDecimal.Zero,
@@ -20,9 +22,14 @@ public sealed class MonthlyInsightService(IInsightRepository repository)
             Sum(group, "income", x => x.NormalizedAmount).ToString(), Sum(group, "expense", x => x.NormalizedAmount).ToString())).ToArray();
         var originals = rows.GroupBy(x => x.Currency).Select(group => new CurrencyInsightTotal(group.Key,
             Sum(group, "income", x => x.Amount).ToString(), Sum(group, "expense", x => x.Amount).ToString())).ToArray();
-        var balance = source.Accounts.Where(x => !x.IsArchived).Aggregate(ExactDecimal.Zero,
+        var balanceAccounts = source.Accounts.Where(x => !x.IsArchived &&
+            (x.Currency is null || string.Equals(x.Currency, source.HomeCurrency, StringComparison.OrdinalIgnoreCase))).ToArray();
+        var foreignAccountCount = source.Accounts.Count(x => !x.IsArchived && x.Currency is not null &&
+            !string.Equals(x.Currency, source.HomeCurrency, StringComparison.OrdinalIgnoreCase));
+        var balance = balanceAccounts.Aggregate(ExactDecimal.Zero,
             (total, account) => total + ExactDecimal.Parse(account.OpeningBalance));
-        var history = source.Transactions.Where(x => !x.IsDeleted && x.OccurredOn <= month.End && x.NormalizedAmount is not null);
+        var eligibleHistory = source.Transactions.Where(x => !x.IsDeleted && IsActive(x) && x.OccurredOn <= month.End).ToArray();
+        var history = eligibleHistory.Where(x => x.NormalizedAmount is not null).ToArray();
         balance += Sum(history, "income", x => x.NormalizedAmount) - Sum(history, "expense", x => x.NormalizedAmount);
         decimal? monthlyExpense = null;
         var sampleMonthCount = 0;
@@ -35,8 +42,11 @@ public sealed class MonthlyInsightService(IInsightRepository repository)
         }
         else
         {
+            var incompleteMonths = eligibleHistory.Where(x => x.OccurredOn < month.Start && x.NormalizedAmount is null)
+                .Select(x => (x.OccurredOn.Year, x.OccurredOn.Month)).ToHashSet();
             var samples = history.Where(x => x.OccurredOn < month.Start && x.TransactionType == "expense")
                 .GroupBy(x => new { x.OccurredOn.Year, x.OccurredOn.Month })
+                .Where(group => !incompleteMonths.Contains((group.Key.Year, group.Key.Month)))
                 .OrderByDescending(x => x.Key.Year).ThenByDescending(x => x.Key.Month).Take(3)
                 .Select(group => group.Sum(x => decimal.Parse(x.NormalizedAmount!, System.Globalization.CultureInfo.InvariantCulture)))
                 .ToArray();
@@ -45,8 +55,11 @@ public sealed class MonthlyInsightService(IInsightRepository repository)
         }
         var balanceDecimal = decimal.Parse(balance.ToString(), System.Globalization.CultureInfo.InvariantCulture);
         decimal? months = monthlyExpense is null ? null : balanceDecimal <= 0 ? 0m : balanceDecimal / monthlyExpense.Value;
+        var missingCurrentCount = rows.Length - included.Length;
+        var missingHistoricalCount = eligibleHistory.Count(x => x.OccurredOn < month.Start && x.NormalizedAmount is null);
+        var excludedCount = missingCurrentCount + missingHistoricalCount + foreignAccountCount;
         return new MonthlyInsight(month.ToString(), source.HomeCurrency, income.ToString(), expense.ToString(),
-            (income - expense).ToString(), categories, originals, rows.Length != included.Length, rows.Length - included.Length,
+            (income - expense).ToString(), categories, originals, excludedCount > 0, excludedCount,
             new RunwayInsight(balance.ToString(), monthlyExpense?.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 months, sampleMonthCount, monthlyExpense is null));
     }

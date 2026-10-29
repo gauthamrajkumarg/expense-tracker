@@ -143,6 +143,28 @@ export function RuleManager({
       ) : (
         <p>No rules yet.</p>
       )}
+      <Button
+        variant="ghost"
+        disabled={pending}
+        onClick={() => {
+          setEditing(undefined);
+          setSaved(undefined);
+          setPreview(undefined);
+          setDraft(
+            initialDraft(
+              categories.find(
+                (item) =>
+                  item.status === "active" &&
+                  item.transactionType === "expense",
+              )?.id ?? "",
+            ),
+          );
+          setNotice("New rule ready.");
+          setError(undefined);
+        }}
+      >
+        New rule
+      </Button>
       <RuleForm
         value={draft}
         categories={categories}

@@ -7,7 +7,13 @@ import { CashFlowSummary } from "./cash-flow-summary";
 import { MonthSelector } from "./month-selector";
 import { RunwayCard } from "./runway-card";
 import type { MonthlyBudget, MonthlyInsight } from "./types";
-export function InsightDashboard({ initialMonth }: { initialMonth?: string }) {
+export function InsightDashboard({
+  initialMonth,
+  revision = 0,
+}: {
+  initialMonth?: string;
+  revision?: number;
+}) {
   const [month, setMonth] = useState(
     initialMonth ?? new Date().toISOString().slice(0, 7),
   );
@@ -15,6 +21,8 @@ export function InsightDashboard({ initialMonth }: { initialMonth?: string }) {
   const [insight, setInsight] = useState<MonthlyInsight>();
   const [budget, setBudget] = useState<MonthlyBudget | null>(null);
   const [error, setError] = useState("");
+  const [loadedKey, setLoadedKey] = useState("");
+  const requestKey = `${month}\0${manual ?? ""}\0${revision}`;
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([
@@ -24,16 +32,23 @@ export function InsightDashboard({ initialMonth }: { initialMonth?: string }) {
       .then(([view, saved]) => {
         setInsight(view);
         setBudget(saved);
+        setError("");
+        setLoadedKey(`${view.month}\0${manual ?? ""}\0${revision}`);
       })
       .catch((reason) => {
-        if (reason?.name !== "AbortError") setError(reason.message);
+        if (reason?.name !== "AbortError") {
+          setError(reason.message);
+          setLoadedKey(requestKey);
+        }
       });
     return () => controller.abort();
-  }, [month, manual]);
+  }, [month, manual, requestKey, revision]);
   return (
     <div className="min-w-0 space-y-5">
       <MonthSelector value={month} onChange={setMonth} />
-      {error ? (
+      {loadedKey !== requestKey ? (
+        <p role="status">Loading monthly view…</p>
+      ) : error ? (
         <FormSummary>{error}</FormSummary>
       ) : !insight ? (
         <p role="status">Loading monthly view…</p>
@@ -51,7 +66,6 @@ export function InsightDashboard({ initialMonth }: { initialMonth?: string }) {
               key={`${month}-${budget?.version ?? 0}`}
               month={month}
               expense={insight.expense}
-              currency={insight.homeCurrency}
               initial={budget}
             />
             <RunwayCard insight={insight} onManual={setManual} />

@@ -10,6 +10,7 @@ public sealed class MonthlyBudgetDocument
     [BsonElement("owner")] public required LedgerOwnerDocument Owner { get; init; }
     [BsonElement("month")] public required string Month { get; init; }
     [BsonElement("amount")] public required string Amount { get; init; }
+    [BsonElement("currency")] public required string Currency { get; init; }
     [BsonElement("createdAt")] public DateTime CreatedAt { get; init; }
     [BsonElement("updatedAt")] public DateTime UpdatedAt { get; init; }
     [BsonElement("version")] public long Version { get; init; }
@@ -19,10 +20,11 @@ public sealed class MonthlyBudgetDocument
         Owner = owner,
         Month = budget.Month,
         Amount = budget.Amount,
+        Currency = budget.Currency,
         CreatedAt = budget.CreatedAt.UtcDateTime,
         UpdatedAt = budget.UpdatedAt.UtcDateTime,
         Version = budget.Version
     };
-    public MonthlyBudget ToDomain() => MonthlyBudget.Rehydrate(Guid.Parse(Id), Month, Amount,
+    public MonthlyBudget ToDomain() => MonthlyBudget.Rehydrate(Guid.Parse(Id), Month, Amount, Currency,
         new DateTimeOffset(CreatedAt, TimeSpan.Zero), new DateTimeOffset(UpdatedAt, TimeSpan.Zero), Version);
 }

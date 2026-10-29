@@ -16,6 +16,8 @@ public sealed class InsightApiTests
         using var factory = new TestApiFactory();
         using var owner = Client(factory, "owner");
         using var other = Client(factory, "other");
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/api/profile")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync("/api/profile", new { displayName = "Owner", homeCurrency = "THB", version = 1 })).StatusCode);
         using var put = await owner.PutAsJsonAsync("/api/budgets/2026-10", new { amount = "500.25", version = (long?)null });
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         var created = await put.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();

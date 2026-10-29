@@ -32,6 +32,7 @@ it("sends typed month, runway, and versioned budget requests without recomputing
       id: "budget-1",
       month: "2026-10",
       amount: "500",
+      currency: "THB",
       updatedAt: "2026-10-01T00:00:00Z",
       version: 2,
     });
