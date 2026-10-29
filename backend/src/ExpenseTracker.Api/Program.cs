@@ -45,7 +45,9 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/profile")
     || context.Request.Path.StartsWithSegments("/api/accounts")
     || context.Request.Path.StartsWithSegments("/api/categories")
     || context.Request.Path.StartsWithSegments("/api/transactions")
-    || context.Request.Path.StartsWithSegments("/api/categorization-rules"), profile =>
+    || context.Request.Path.StartsWithSegments("/api/categorization-rules")
+    || context.Request.Path.StartsWithSegments("/api/budgets")
+    || context.Request.Path.StartsWithSegments("/api/insights"), profile =>
 {
     profile.UseExceptionHandler(new ExceptionHandlerOptions
     {
@@ -74,6 +76,7 @@ app.MapTransactionEndpoints();
 app.MapTransactionInterpretEndpoints();
 app.MapImportEndpoints();
 app.MapCategorizationEndpoints();
+app.MapInsightEndpoints();
 app.MapGet("/api/status", () => TypedResults.Ok(new ApiStatusResponse("ExpenseTracker.Api", "running")))
     .WithName("GetApiStatus")
     .Produces<ApiStatusResponse>(StatusCodes.Status200OK, "application/json");

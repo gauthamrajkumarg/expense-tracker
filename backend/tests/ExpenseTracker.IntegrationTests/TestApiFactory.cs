@@ -9,6 +9,9 @@ using ExpenseTracker.Application.Ledger;
 using ExpenseTracker.Application.Transactions;
 using ExpenseTracker.Application.ExchangeRates;
 using ExpenseTracker.Application.Organization;
+using ExpenseTracker.Application.Insights;
+using ExpenseTracker.Application.Planning;
+using ExpenseTracker.Domain.Planning;
 using ExpenseTracker.Infrastructure;
 using ExpenseTracker.Testing;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -91,6 +94,10 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
                 services.AddSingleton<ITransactionNormalizationRepository, InMemoryTransactionNormalizationRepository>();
                 services.RemoveAll<ICategorizationRepository>();
                 services.AddSingleton<ICategorizationRepository, InMemoryCategorizationRepository>();
+                services.RemoveAll<IInsightRepository>();
+                services.AddSingleton<IInsightRepository, TestInsightRepository>();
+                services.RemoveAll<IMonthlyBudgetRepository>();
+                services.AddSingleton<IMonthlyBudgetRepository, TestBudgetRepository>();
                 services.RemoveAll<IExchangeRateCache>();
                 services.AddSingleton<IExchangeRateCache, TestRateCache>();
                 if (rateFixture is not null) services.AddDeterministicHistoricalRates(rateFixture);
@@ -143,6 +150,26 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         public Task StoreAsync(HistoricalRateCacheEntry entry, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested(); entries[entry.Key] = entry; return Task.CompletedTask;
+        }
+    }
+
+    private sealed class TestInsightRepository : IInsightRepository
+    {
+        public Task<InsightSourceData> ReadAsync(ExpenseTracker.Application.Identity.UserIdentity owner, DateOnly through, CancellationToken ct) =>
+            Task.FromResult(new InsightSourceData("THB", [], []));
+    }
+
+    private sealed class TestBudgetRepository : IMonthlyBudgetRepository
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, MonthlyBudget> values = new();
+        private static string Key(ExpenseTracker.Application.Identity.UserIdentity owner, string month) => $"{owner.Issuer}\0{owner.Subject}\0{month}";
+        public Task<MonthlyBudget?> FindAsync(ExpenseTracker.Application.Identity.UserIdentity owner, string month, CancellationToken ct) => Task.FromResult(values.GetValueOrDefault(Key(owner, month)));
+        public Task CreateAsync(ExpenseTracker.Application.Identity.UserIdentity owner, MonthlyBudget budget, CancellationToken ct)
+        { if (!values.TryAdd(Key(owner, budget.Month), budget)) throw new InvalidOperationException(); return Task.CompletedTask; }
+        public Task<bool> TryUpdateAsync(ExpenseTracker.Application.Identity.UserIdentity owner, MonthlyBudget budget, long expectedVersion, CancellationToken ct)
+        {
+            var key = Key(owner, budget.Month);
+            return Task.FromResult(values.TryGetValue(key, out var current) && current.Version == expectedVersion && values.TryUpdate(key, budget, current));
         }
     }
 
