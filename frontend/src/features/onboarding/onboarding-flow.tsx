@@ -9,6 +9,7 @@ import { CategoryManager } from "@/features/categories/category-manager";
 import { TransactionWorkspace } from "@/features/transactions/transaction-workspace";
 import { ImportWorkspace } from "@/features/imports/import-workspace";
 import { RuleManager } from "@/features/organization/rule-manager";
+import { InsightDashboard } from "@/features/insights/insight-dashboard";
 import { ProfileMaintenance } from "./profile-maintenance";
 import { AccountMaintenance } from "@/features/accounts/account-maintenance";
 import {
@@ -210,6 +211,12 @@ export function OnboardingFlow({
             A little clarity, one account at a time. Your home currency is{" "}
             {data.profile.homeCurrency}.
           </p>
+          <section aria-labelledby={`${id}-monthly`} className="space-y-5">
+            <h2 id={`${id}-monthly`} className="text-2xl font-bold">
+              Monthly view
+            </h2>
+            <InsightDashboard />
+          </section>
           <ProfileMaintenance
             profile={data.profile}
             onChanged={(profile) =>

@@ -128,6 +128,7 @@ export async function installLedger(
         ]
       : [{ ...transaction }];
   let rules: Schemas["CategorizationRuleResponse"][] = [];
+  let monthlyBudget: Schemas["MonthlyBudgetResponse"] | null = null;
   let recalculationId: string | null = null;
   let firstPageAttempts = 0;
   let currentAccount = { ...account };
@@ -199,6 +200,38 @@ export async function installLedger(
       );
     if (method === "GET" && path === "/api/categorization-rules")
       return json(rules);
+    if (method === "GET" && path === "/api/insights/monthly")
+      return json({
+        month: url.searchParams.get("month") ?? "2026-10",
+        homeCurrency: currentProfile.homeCurrency ?? "THB",
+        income: "0",
+        expense: "0",
+        net: "0",
+        categoryTotals: [],
+        originalCurrencyTotals: [],
+        isPartial: false,
+        excludedCount: 0,
+        runway: {
+          liquidBalance: currentAccount.openingBalance,
+          monthlyExpense: null,
+          months: null,
+          sampleMonthCount: 0,
+          requiresManualExpense: true,
+        },
+      } satisfies Schemas["MonthlyInsightResponse"]);
+    if (method === "GET" && path.startsWith("/api/budgets/"))
+      return monthlyBudget ? json(monthlyBudget) : json({}, 404);
+    if (method === "PUT" && path.startsWith("/api/budgets/")) {
+      const body = request.postDataJSON() as Schemas["PutMonthlyBudgetRequest"];
+      monthlyBudget = {
+        id: "80000000-0000-4000-8000-000000000001",
+        month: path.split("/").at(-1)!,
+        amount: body.amount,
+        updatedAt: stamp,
+        version: monthlyBudget ? Number(monthlyBudget.version) + 1 : 1,
+      };
+      return json(monthlyBudget);
+    }
     if (method === "POST" && path === "/api/categorization-rules/preview") {
       const draft =
         request.postDataJSON() as Schemas["CategorizationRuleDraftRequest"];

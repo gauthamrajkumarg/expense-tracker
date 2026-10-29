@@ -78,11 +78,32 @@ export function installLedgerApi(
           return Response.json([category]);
         case "/api/categorization-rules":
           return Response.json([]);
+        case "/api/insights/monthly":
+          return Response.json({
+            month: "2026-10",
+            homeCurrency: "THB",
+            income: "0",
+            expense: "0",
+            net: "0",
+            categoryTotals: [],
+            originalCurrencyTotals: [],
+            isPartial: false,
+            excludedCount: 0,
+            runway: {
+              liquidBalance: "0",
+              monthlyExpense: null,
+              months: null,
+              sampleMonthCount: 0,
+              requiresManualExpense: true,
+            },
+          });
         case "/api/imports/sources":
           return Response.json([]);
         case "/api/transactions/summary":
           return Response.json({ accounts: [] });
         default:
+          if (new URL(request.url).pathname.startsWith("/api/budgets/"))
+            return Response.json({}, { status: 404 });
           throw new Error("Unexpected test endpoint");
       }
     },
