@@ -7,4 +7,5 @@ Architecture decisions, setup notes, and project conventions live in this direct
 - [Architecture specification](architecture.md)
 - [Environment configuration](configuration.md)
 - [Development workflow and pre-commit checks](development.md)
+- [Personal release and recovery](runbooks/personal-release.md)
 - Architecture decisions in `decisions/`

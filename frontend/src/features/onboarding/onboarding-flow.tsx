@@ -10,6 +10,7 @@ import { TransactionWorkspace } from "@/features/transactions/transaction-worksp
 import { ImportWorkspace } from "@/features/imports/import-workspace";
 import { RuleManager } from "@/features/organization/rule-manager";
 import { InsightDashboard } from "@/features/insights/insight-dashboard";
+import { ExportCard } from "@/features/exports/export-card";
 import { ProfileMaintenance } from "./profile-maintenance";
 import { AccountMaintenance } from "@/features/accounts/account-maintenance";
 import {
@@ -351,6 +352,7 @@ export function OnboardingFlow({
             onApplied={() => setRevision((value) => value + 1)}
           />
         </section>
+        <ExportCard />
       </div>
     );
   const needsAccount = !data.accounts.some((item) => item.status === "active");
