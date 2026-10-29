@@ -56,6 +56,24 @@ public sealed class CategorizationServiceTests
             new("Foreign", "merchant", "coffee", "expense", Guid.NewGuid(), 1), default));
     }
 
+    [Fact]
+    public async Task Update_and_disable_require_current_version_and_preserve_owner()
+    {
+        var fixture = await Fixture.Create();
+        var rule = await fixture.Service.CreateAsync(Owner,
+            new("Coffee", "merchant", "coffee", "expense", fixture.Food.Id, 10), default);
+
+        var updated = await fixture.Service.UpdateAsync(Owner, rule.Id,
+            new("Cafe", "description", "latte", "expense", fixture.Food.Id, 2), 1, default);
+        Assert.Equal("Cafe", updated.Name);
+        Assert.Equal(2, updated.Version);
+        await Assert.ThrowsAsync<LedgerConflictException>(() => fixture.Service.DisableAsync(Owner, rule.Id, 1, default));
+
+        var disabled = await fixture.Service.DisableAsync(Owner, rule.Id, 2, default);
+        Assert.False(disabled.IsEnabled);
+        Assert.Equal(3, disabled.Version);
+    }
+
     private sealed record Fixture(CategorizationService Service, FakeCategorizationRepository Repository,
         Category Food, FinancialTransaction Coffee)
     {
@@ -102,7 +120,13 @@ public sealed class CategorizationServiceTests
         public Task<CategorizationRule?> FindRuleAsync(UserIdentity owner, Guid id, CancellationToken ct) => Task.FromResult(
             rules.TryGetValue(id, out var rule) && rule.OwnerKey == Key(owner) ? rule : null);
         public Task CreateRuleAsync(UserIdentity owner, CategorizationRule rule, CancellationToken ct) { rules.Add(rule.Id, rule); return Task.CompletedTask; }
-        public Task<bool> TryUpdateRuleAsync(UserIdentity owner, CategorizationRule rule, long expectedVersion, CancellationToken ct) => Task.FromResult(false);
+        public Task<bool> TryUpdateRuleAsync(UserIdentity owner, CategorizationRule rule, long expectedVersion, CancellationToken ct)
+        {
+            if (!rules.TryGetValue(rule.Id, out var current) || current.OwnerKey != Key(owner) || current.Version != expectedVersion)
+                return Task.FromResult(false);
+            rules[rule.Id] = rule;
+            return Task.FromResult(true);
+        }
         public Task<IReadOnlyList<FinancialTransaction>> ListCandidatesAsync(UserIdentity owner, string transactionType, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<FinancialTransaction>>(Transactions.Where(x => x.OwnerKey == Key(owner) && x.TransactionType == transactionType).ToArray());
         public Task<bool> TryAssignAsync(UserIdentity owner, Guid transactionId, long expectedVersion, Category category,

@@ -30,6 +30,16 @@ public static class CategorizationEndpoints
                 var result = await service.ApplyAsync(user.RequireIdentity(), ruleId, ct);
                 return Results.Ok(new CategorizationApplyResponse(result.RuleId, result.MatchedCount, result.AppliedCount));
             })).WithLedgerContract<CategorizationApplyResponse>("ApplyCategorizationRule");
+        rules.MapPatch("/{ruleId:guid}", (Guid ruleId, UpdateCategorizationRuleRequest request,
+            ICurrentUser user, CategorizationService service, CancellationToken ct) =>
+            LedgerEndpointResults.ExecuteAsync(async () => Results.Ok(CategorizationRuleResponse.FromDomain(
+                await service.UpdateAsync(user.RequireIdentity(), ruleId, request.ToCommand(), request.Version, ct)))))
+            .WithLedgerContract<CategorizationRuleResponse>("UpdateCategorizationRule");
+        rules.MapDelete("/{ruleId:guid}", (Guid ruleId, long version, ICurrentUser user,
+            CategorizationService service, CancellationToken ct) => LedgerEndpointResults.ExecuteAsync(async () =>
+                Results.Ok(CategorizationRuleResponse.FromDomain(
+                    await service.DisableAsync(user.RequireIdentity(), ruleId, version, ct)))))
+            .WithLedgerContract<CategorizationRuleResponse>("DisableCategorizationRule");
         return endpoints;
     }
 }

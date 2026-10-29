@@ -8,6 +8,7 @@ using ExpenseTracker.Application.Categories;
 using ExpenseTracker.Application.Ledger;
 using ExpenseTracker.Application.Transactions;
 using ExpenseTracker.Application.ExchangeRates;
+using ExpenseTracker.Application.Organization;
 using ExpenseTracker.Infrastructure;
 using ExpenseTracker.Testing;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -88,6 +89,8 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
                 services.AddSingleton<ITransactionRepository, InMemoryTransactionRepository>();
                 services.RemoveAll<ITransactionNormalizationRepository>();
                 services.AddSingleton<ITransactionNormalizationRepository, InMemoryTransactionNormalizationRepository>();
+                services.RemoveAll<ICategorizationRepository>();
+                services.AddSingleton<ICategorizationRepository, InMemoryCategorizationRepository>();
                 services.RemoveAll<IExchangeRateCache>();
                 services.AddSingleton<IExchangeRateCache, TestRateCache>();
                 if (rateFixture is not null) services.AddDeterministicHistoricalRates(rateFixture);

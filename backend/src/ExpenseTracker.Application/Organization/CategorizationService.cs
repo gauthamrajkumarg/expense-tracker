@@ -34,6 +34,28 @@ public sealed class CategorizationService(ICategorizationRepository repository, 
             t.Id, t.OccurredOn, t.Merchant, t.Note, t.CategoryId, t.Version, t.CategoryAssignmentSource)).ToArray());
     }
 
+    public async Task<CategorizationRule> UpdateAsync(UserIdentity owner, Guid ruleId,
+        CategorizationRuleDraft draft, long version, CancellationToken cancellationToken)
+    {
+        var current = await repository.FindRuleAsync(owner, ruleId, cancellationToken) ?? throw new LedgerNotFoundException();
+        var category = await Category(owner, draft.CategoryId, cancellationToken);
+        var updated = current.Update(draft.Name, draft.MatchField, draft.MatchText, draft.TransactionType,
+            category, draft.Priority, version, timeProvider.GetUtcNow());
+        if (!await repository.TryUpdateRuleAsync(owner, updated, version, cancellationToken))
+            throw new LedgerConflictException("The categorization rule changed. Reload and retry.");
+        return updated;
+    }
+
+    public async Task<CategorizationRule> DisableAsync(UserIdentity owner, Guid ruleId, long version,
+        CancellationToken cancellationToken)
+    {
+        var current = await repository.FindRuleAsync(owner, ruleId, cancellationToken) ?? throw new LedgerNotFoundException();
+        var disabled = current.Disable(version, timeProvider.GetUtcNow());
+        if (!await repository.TryUpdateRuleAsync(owner, disabled, version, cancellationToken))
+            throw new LedgerConflictException("The categorization rule changed. Reload and retry.");
+        return disabled;
+    }
+
     public async Task<CategorizationApplyResult> ApplyAsync(UserIdentity owner, Guid ruleId,
         CancellationToken cancellationToken)
     {

@@ -14,6 +14,7 @@
     <ProjectReference Include="../../src/ExpenseTracker.Api/ExpenseTracker.Api.csproj" />
     <Compile Include="../ExpenseTracker.UnitTests/TestUtilities/InMemoryUserProfileRepository.cs" Link="TestUtilities/InMemoryUserProfileRepository.cs" />
     <Compile Include="../ExpenseTracker.UnitTests/TestUtilities/InMemoryLedgerRepositories.cs" Link="TestUtilities/InMemoryLedgerRepositories.cs" />
+    <Compile Include="../ExpenseTracker.UnitTests/TestUtilities/InMemoryCategorizationRepository.cs" Link="TestUtilities/InMemoryCategorizationRepository.cs" />
   </ItemGroup>
 </Project>
 

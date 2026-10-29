@@ -11,6 +11,13 @@ public sealed record CategorizationRuleDraftRequest(string Name, string MatchFie
     public CategorizationRuleDraft ToCommand() => new(Name, MatchField, MatchText, TransactionType, CategoryId, Priority);
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UpdateCategorizationRuleRequest(string Name, string MatchField, string MatchText,
+    string TransactionType, Guid CategoryId, int Priority, long Version)
+{
+    public CategorizationRuleDraft ToCommand() => new(Name, MatchField, MatchText, TransactionType, CategoryId, Priority);
+}
+
 public sealed record CategorizationRuleResponse(Guid Id, string Name, string MatchField, string MatchText,
     string TransactionType, Guid CategoryId, int Priority, bool IsEnabled, DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt, long Version)

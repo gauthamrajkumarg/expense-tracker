@@ -21,6 +21,8 @@ public sealed class OpenApiContractTests
         Assert.True(paths.GetProperty("/api/categorization-rules").TryGetProperty("post", out _));
         Assert.True(paths.GetProperty("/api/categorization-rules/preview").TryGetProperty("post", out _));
         Assert.True(paths.GetProperty("/api/categorization-rules/{ruleId}/apply").TryGetProperty("post", out _));
+        Assert.True(paths.GetProperty("/api/categorization-rules/{ruleId}").TryGetProperty("patch", out _));
+        Assert.True(paths.GetProperty("/api/categorization-rules/{ruleId}").TryGetProperty("delete", out _));
         var rule = root.GetProperty("components").GetProperty("schemas")
             .GetProperty("CategorizationRuleResponse").GetProperty("properties");
         Assert.False(rule.TryGetProperty("ownerKey", out _));
