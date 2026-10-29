@@ -42,4 +42,13 @@ public sealed class CategorizationPersistenceTests
         Assert.Equal(7, bson["version"].AsInt64);
         Assert.False(bson["isDeleted"].AsBoolean);
     }
+
+    [Fact]
+    public void Rule_index_is_exact_owner_priority_name_unique()
+    {
+        var index = LedgerIndexes.CategorizationRuleIndex();
+        Assert.True(index.Options.Unique);
+        Assert.Equal("categorization_rule_owner_priority_name", index.Options.Name);
+        Assert.Equal(MongoDB.Driver.Collation.Simple, index.Options.Collation);
+    }
 }

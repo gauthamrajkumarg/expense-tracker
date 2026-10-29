@@ -1,6 +1,7 @@
 using ExpenseTracker.Application.Categories;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using ExpenseTracker.Infrastructure.Persistence.Organization;
 
 namespace ExpenseTracker.Infrastructure.Persistence.Ledger;
 
@@ -23,6 +24,8 @@ public sealed class LedgerIndexes(IMongoDatabase database)
             await accounts.Indexes.CreateManyAsync(AccountIndexes(), cancellationToken);
             await categories.Indexes.CreateManyAsync(CategoryIndexes(), cancellationToken);
             await database.GetCollection<TransactionDocument>("transactions").Indexes.CreateManyAsync(TransactionIndexes(), cancellationToken);
+            await database.GetCollection<CategorizationRuleDocument>("categorizationRules").Indexes
+                .CreateOneAsync(CategorizationRuleIndex(), cancellationToken: cancellationToken);
             await database.GetCollection<TransactionCreateReceiptDocument>("transactionCreateReceipts").Indexes.CreateOneAsync(ReceiptIndex(), cancellationToken: cancellationToken);
             await database.GetCollection<ExchangeRateCacheDocument>("exchangeRateCache").Indexes.CreateOneAsync(ExchangeRateIndex(), cancellationToken: cancellationToken);
             await database.GetCollection<TransactionNormalizationDocument>("transactionNormalizations").Indexes.CreateManyAsync(NormalizationIndexes(), cancellationToken);
@@ -129,4 +132,9 @@ public sealed class LedgerIndexes(IMongoDatabase database)
             new(keys.Ascending(t => t.AccountId).Ascending(t => t.IsDeleted).Descending(t => t.OccurredOn).Descending(t => t.Id), new CreateIndexOptions { Name = "transaction_owner_account_live_date_id", Collation = Collation.Simple })
         ];
     }
+
+    internal static CreateIndexModel<CategorizationRuleDocument> CategorizationRuleIndex() => new(
+        Builders<CategorizationRuleDocument>.IndexKeys.Ascending("owner.issuer").Ascending("owner.subject")
+            .Ascending(x => x.Priority).Ascending(x => x.Name),
+        new CreateIndexOptions { Name = "categorization_rule_owner_priority_name", Unique = true, Collation = Collation.Simple });
 }
