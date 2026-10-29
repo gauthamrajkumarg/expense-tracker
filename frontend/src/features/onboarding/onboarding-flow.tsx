@@ -8,6 +8,7 @@ import { AccountFields, AccountForm } from "@/features/accounts/account-form";
 import { CategoryManager } from "@/features/categories/category-manager";
 import { TransactionWorkspace } from "@/features/transactions/transaction-workspace";
 import { ImportWorkspace } from "@/features/imports/import-workspace";
+import { RuleManager } from "@/features/organization/rule-manager";
 import { ProfileMaintenance } from "./profile-maintenance";
 import { AccountMaintenance } from "@/features/accounts/account-maintenance";
 import {
@@ -324,6 +325,23 @@ export function OnboardingFlow({
                   // Existing values remain visible; the server validates imports.
                 });
             }}
+          />
+        </section>
+        <section
+          id="organization"
+          aria-labelledby={`${id}-organization`}
+          className="space-y-5"
+        >
+          <h2 id={`${id}-organization`} className="text-2xl font-bold">
+            Organization
+          </h2>
+          <p className="text-muted-foreground">
+            Create explainable rules, preview their reach, then choose when to
+            apply them.
+          </p>
+          <RuleManager
+            categories={data.categories}
+            onApplied={() => setRevision((value) => value + 1)}
           />
         </section>
       </div>
