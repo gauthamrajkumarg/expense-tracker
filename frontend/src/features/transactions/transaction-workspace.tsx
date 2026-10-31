@@ -23,10 +23,12 @@ export function TransactionWorkspace({
   revision = 0,
   ownerId,
   homeCurrency = "",
+  onLedgerChanged,
 }: {
   revision?: number;
   ownerId?: string;
   homeCurrency?: string;
+  onLedgerChanged?: () => void;
 }) {
   const { search, query, navigate } = useTransactionUrl();
   const [references, setReferences] = useState<{
@@ -157,6 +159,7 @@ export function TransactionWorkspace({
   function refresh(message: string) {
     setNotice(message);
     setAttempt((count) => count + 1);
+    onLedgerChanged?.();
   }
   async function retryCreate(draft: NewTransaction) {
     if (reviewingCreate.current) return;

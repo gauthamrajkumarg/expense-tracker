@@ -20,6 +20,8 @@ public sealed class TransactionDocument
     [BsonElement("merchant")] public string? Merchant { get; init; }
     [BsonElement("normalizedMerchant")] public string? NormalizedMerchant { get; init; }
     [BsonElement("normalizedNote")] public string? NormalizedNote { get; init; }
+    [BsonElement("categoryAssignmentSource")] public string CategoryAssignmentSource { get; init; } = "manual";
+    [BsonElement("appliedRuleId"), BsonIgnoreIfNull] public string? AppliedRuleId { get; init; }
     [BsonElement("isDeleted")] public bool IsDeleted { get; init; }
     [BsonElement("createdAt"), BsonDateTimeOptions(Kind = DateTimeKind.Utc)] public DateTime CreatedAt { get; init; }
     [BsonElement("updatedAt"), BsonDateTimeOptions(Kind = DateTimeKind.Utc)] public DateTime UpdatedAt { get; init; }
@@ -39,6 +41,8 @@ public sealed class TransactionDocument
         Merchant = transaction.Merchant,
         NormalizedMerchant = transaction.NormalizedMerchant,
         NormalizedNote = TransactionText.Normalize(transaction.Note),
+        CategoryAssignmentSource = transaction.CategoryAssignmentSource,
+        AppliedRuleId = transaction.AppliedRuleId?.ToString("D"),
         IsDeleted = transaction.IsDeleted,
         CreatedAt = transaction.CreatedAt.UtcDateTime,
         UpdatedAt = transaction.UpdatedAt.UtcDateTime,
@@ -48,5 +52,6 @@ public sealed class TransactionDocument
     public FinancialTransaction ToDomain() => FinancialTransaction.Rehydrate(Guid.Parse(Id), Owner.ToDomain(),
         Guid.Parse(AccountId), Guid.Parse(CategoryId), TransactionType, MoneyAmount.Create(Amount), CurrencyCode.Create(Currency),
         DateOnly.ParseExact(OccurredOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), Note, IsDeleted,
-        new DateTimeOffset(CreatedAt, TimeSpan.Zero), new DateTimeOffset(UpdatedAt, TimeSpan.Zero), Version, Merchant);
+        new DateTimeOffset(CreatedAt, TimeSpan.Zero), new DateTimeOffset(UpdatedAt, TimeSpan.Zero), Version, Merchant,
+        CategoryAssignmentSource, AppliedRuleId is null ? null : Guid.Parse(AppliedRuleId));
 }

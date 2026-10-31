@@ -481,6 +481,22 @@ describe("authenticated API proxy", () => {
     expect(response.status).toBe(502);
     expect(await response.text()).not.toContain("script");
   });
+  it("streams ZIP only from the authenticated owner export endpoint", async () => {
+    const response = await proxyApiRequest(
+      request("/api/export"),
+      env,
+      async () =>
+        new Response("zip", {
+          headers: {
+            "content-type": "application/zip",
+            "content-disposition": "attachment; filename=owner.zip",
+          },
+        }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/zip");
+    expect(response.headers.get("content-disposition")).toContain("owner.zip");
+  });
   it("assigns a non-executable JSON type when the upstream omits content type", async () => {
     const response = await proxyApiRequest(
       request(),

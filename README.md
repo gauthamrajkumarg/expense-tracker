@@ -2,6 +2,8 @@
 
 A privacy-first cross-border personal-finance application for freelancers and remote workers.
 
+For single-owner startup, backup, and restore, see the [personal release and recovery guide](docs/runbooks/personal-release.md).
+
 ## Financial ledger
 
 After sign-in, set a display name and home currency and create your first bank or cash account. The product workspace supports accounts, categories and account-linked income/expense transactions with filters, editable forms, version conflicts and confirmed deletion. Money travels as invariant decimal strings and retains its account currency; home currency is a preference, not an exchange-rate conversion or combined total.

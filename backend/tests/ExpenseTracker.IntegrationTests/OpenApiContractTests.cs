@@ -8,6 +8,31 @@ namespace ExpenseTracker.IntegrationTests;
 public sealed class OpenApiContractTests
 {
     [Fact]
+    public async Task Categorization_contract_exposes_preview_apply_and_safe_rule_shapes()
+    {
+        using var factory = new TestApiFactory().WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/openapi/v1.json");
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement;
+        var paths = root.GetProperty("paths");
+        Assert.True(paths.GetProperty("/api/categorization-rules").TryGetProperty("get", out _));
+        Assert.True(paths.GetProperty("/api/categorization-rules").TryGetProperty("post", out _));
+        Assert.True(paths.GetProperty("/api/categorization-rules/preview").TryGetProperty("post", out _));
+        Assert.True(paths.GetProperty("/api/categorization-rules/{ruleId}/apply").TryGetProperty("post", out _));
+        Assert.True(paths.GetProperty("/api/categorization-rules/{ruleId}").TryGetProperty("patch", out _));
+        Assert.True(paths.GetProperty("/api/categorization-rules/{ruleId}").TryGetProperty("delete", out _));
+        var rule = root.GetProperty("components").GetProperty("schemas")
+            .GetProperty("CategorizationRuleResponse").GetProperty("properties");
+        Assert.False(rule.TryGetProperty("ownerKey", out _));
+        var priorityType = rule.GetProperty("priority").GetProperty("type");
+        Assert.True(priorityType.ValueKind == JsonValueKind.String
+            ? priorityType.GetString() == "integer"
+            : priorityType.EnumerateArray().Any(x => x.GetString() == "integer"));
+    }
+
+    [Fact]
     public async Task Import_contract_has_decimal_strings_bounded_workflow_routes_and_separate_counts()
     {
         using var factory = new TestApiFactory().WithWebHostBuilder(builder => builder.UseEnvironment("Development"));

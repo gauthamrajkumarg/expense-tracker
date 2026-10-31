@@ -6,6 +6,7 @@ const stamp = "2026-10-11T00:00:00Z";
 export const accountId = "10000000-0000-4000-8000-000000000001";
 export const categoryId = "20000000-0000-4000-8000-000000000001";
 export const transactionId = "30000000-0000-4000-8000-000000000001";
+export const ruleId = "70000000-0000-4000-8000-000000000001";
 export const accountName = "SyntheticEverydayInternationalAccount".repeat(2);
 export const categoryName = "SyntheticTranslatedLikeEverydayExpenses".repeat(2);
 export const longNote = "SyntheticMerchantWithoutWhitespace".repeat(8);
@@ -126,6 +127,8 @@ export async function installLedger(
           },
         ]
       : [{ ...transaction }];
+  let rules: Schemas["CategorizationRuleResponse"][] = [];
+  let monthlyBudget: Schemas["MonthlyBudgetResponse"] | null = null;
   let recalculationId: string | null = null;
   let firstPageAttempts = 0;
   let currentAccount = { ...account };
@@ -195,6 +198,90 @@ export async function installLedger(
           ? [currentCategory]
           : [],
       );
+    if (method === "GET" && path === "/api/categorization-rules")
+      return json(rules);
+    if (method === "GET" && path === "/api/insights/monthly")
+      return json({
+        month: url.searchParams.get("month") ?? "2026-10",
+        homeCurrency: currentProfile.homeCurrency ?? "THB",
+        income: "0",
+        expense: "0",
+        net: "0",
+        categoryTotals: [],
+        originalCurrencyTotals: [],
+        isPartial: false,
+        excludedCount: 0,
+        runway: {
+          liquidBalance: currentAccount.openingBalance,
+          monthlyExpense: null,
+          months: null,
+          sampleMonthCount: 0,
+          requiresManualExpense: true,
+        },
+      } satisfies Schemas["MonthlyInsightResponse"]);
+    if (method === "GET" && path.startsWith("/api/budgets/"))
+      return monthlyBudget ? json(monthlyBudget) : json({}, 404);
+    if (method === "PUT" && path.startsWith("/api/budgets/")) {
+      const body = request.postDataJSON() as Schemas["PutMonthlyBudgetRequest"];
+      monthlyBudget = {
+        id: "80000000-0000-4000-8000-000000000001",
+        month: path.split("/").at(-1)!,
+        amount: body.amount,
+        currency: currentProfile.homeCurrency ?? "THB",
+        updatedAt: stamp,
+        version: monthlyBudget ? Number(monthlyBudget.version) + 1 : 1,
+      };
+      return json(monthlyBudget);
+    }
+    if (method === "POST" && path === "/api/categorization-rules/preview") {
+      const draft =
+        request.postDataJSON() as Schemas["CategorizationRuleDraftRequest"];
+      return json({
+        rule: {
+          ...draft,
+          id: ruleId,
+          isEnabled: true,
+          createdAt: stamp,
+          updatedAt: stamp,
+          version: 1,
+        },
+        totalMatches: 1,
+        sample: [
+          {
+            transactionId,
+            occurredOn: transaction.occurredOn,
+            merchant: transaction.merchant,
+            description: transaction.note,
+            currentCategoryId: transaction.categoryId,
+            version: transaction.version,
+            categoryAssignmentSource: "manual",
+          },
+        ],
+      } satisfies Schemas["CategorizationPreviewResponse"]);
+    }
+    if (method === "POST" && path === "/api/categorization-rules") {
+      const draft =
+        request.postDataJSON() as Schemas["CategorizationRuleDraftRequest"];
+      const rule = {
+        ...draft,
+        id: ruleId,
+        isEnabled: true,
+        createdAt: stamp,
+        updatedAt: stamp,
+        version: 1,
+      } satisfies Schemas["CategorizationRuleResponse"];
+      rules = [rule];
+      return json(rule, 201);
+    }
+    if (
+      method === "POST" &&
+      path === `/api/categorization-rules/${ruleId}/apply`
+    )
+      return json({
+        ruleId,
+        matchedCount: 1,
+        appliedCount: 0,
+      } satisfies Schemas["CategorizationApplyResponse"]);
     if (path === `/api/accounts/${accountId}` && method === "PATCH") {
       currentAccount = {
         ...currentAccount,

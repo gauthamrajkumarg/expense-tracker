@@ -8,6 +8,9 @@ import { AccountFields, AccountForm } from "@/features/accounts/account-form";
 import { CategoryManager } from "@/features/categories/category-manager";
 import { TransactionWorkspace } from "@/features/transactions/transaction-workspace";
 import { ImportWorkspace } from "@/features/imports/import-workspace";
+import { RuleManager } from "@/features/organization/rule-manager";
+import { InsightDashboard } from "@/features/insights/insight-dashboard";
+import { ExportCard } from "@/features/exports/export-card";
 import { ProfileMaintenance } from "./profile-maintenance";
 import { AccountMaintenance } from "@/features/accounts/account-maintenance";
 import {
@@ -209,13 +212,20 @@ export function OnboardingFlow({
             A little clarity, one account at a time. Your home currency is{" "}
             {data.profile.homeCurrency}.
           </p>
+          <section aria-labelledby={`${id}-monthly`} className="space-y-5">
+            <h2 id={`${id}-monthly`} className="text-2xl font-bold">
+              Monthly view
+            </h2>
+            <InsightDashboard revision={revision} />
+          </section>
           <ProfileMaintenance
             profile={data.profile}
-            onChanged={(profile) =>
+            onChanged={(profile) => {
               setData((current) =>
                 current ? { ...current, profile } : current,
-              )
-            }
+              );
+              setRevision((value) => value + 1);
+            }}
           />
           <div id="transactions">
             <TransactionWorkspace
@@ -223,6 +233,7 @@ export function OnboardingFlow({
               ownerId={data.profile.id}
               homeCurrency={data.profile.homeCurrency ?? ""}
               revision={revision}
+              onLedgerChanged={() => setRevision((value) => value + 1)}
             />
           </div>
           <ImportWorkspace
@@ -326,6 +337,24 @@ export function OnboardingFlow({
             }}
           />
         </section>
+        <section
+          id="organization"
+          aria-labelledby={`${id}-organization`}
+          className="space-y-5"
+        >
+          <h2 id={`${id}-organization`} className="text-2xl font-bold">
+            Organization
+          </h2>
+          <p className="text-muted-foreground">
+            Create explainable rules, preview their reach, then choose when to
+            apply them.
+          </p>
+          <RuleManager
+            categories={data.categories}
+            onApplied={() => setRevision((value) => value + 1)}
+          />
+        </section>
+        <ExportCard />
       </div>
     );
   const needsAccount = !data.accounts.some((item) => item.status === "active");

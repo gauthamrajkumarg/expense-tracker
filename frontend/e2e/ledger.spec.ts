@@ -14,6 +14,8 @@ import {
   longNote,
   accountId,
   categoryId,
+  transactionId,
+  ruleId,
 } from "./ledger-fixture";
 
 const axeSource = readFileSync(
@@ -533,6 +535,41 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
     });
   });
 }
+
+test("rule preview and explicit apply preserve a manually categorized transaction", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const api = await installLedger(page);
+  await openLedger(page);
+  await page.locator("#organization").scrollIntoViewIfNeeded();
+  await page.getByRole("textbox", { name: "Rule name" }).fill("Cafe rule");
+  await page
+    .getByRole("textbox", { name: "Matching text" })
+    .fill("Synthetic Cafe");
+  await page.getByRole("button", { name: "Preview matches" }).click();
+  await expect(page.getByText("1 matching transactions")).toBeVisible();
+  await expect(
+    page.getByText(/manual categories are protected/i),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Save rule" }).click();
+  await page.getByRole("button", { name: "Apply rule" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "0 transactions updated" }),
+  ).toBeVisible();
+  expect(
+    api.writes.some(
+      (write) => write.path === `/api/categorization-rules/${ruleId}/apply`,
+    ),
+  ).toBe(true);
+  expect(
+    api.writes.some(
+      (write) => write.path === `/api/transactions/${transactionId}`,
+    ),
+  ).toBe(false);
+  expect(api.unexpected).toEqual([]);
+  await noOverflow(page);
+});
 
 for (const viewport of [
   { width: 320, height: 256 },
