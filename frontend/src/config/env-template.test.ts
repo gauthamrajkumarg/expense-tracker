@@ -44,7 +44,33 @@ function verifyStartup(settings: Record<string, string>) {
   }
 }
 
+function readMarkdownSettings(table: string): Record<string, string> {
+  return Object.fromEntries(
+    [
+      ...table.matchAll(/^\|\s*`([A-Z_]+)`\s*\|[^\n]*?\|\s*`([^`]+)`\s*\|/gm),
+    ].map((match) => [match[1], match[2]]),
+  );
+}
 describe("standalone web configuration contract", () => {
+  it("parses aligned Markdown cells while retaining private sentinel validation", () => {
+    const settings = readMarkdownSettings(
+      "| Variable                 | Purpose | Standalone value                 |\n" +
+        "| `OIDC_CLIENT_SECRET`     | Secret  | `__SET_IN_IGNORED_DOT_ENV__`      |\n" +
+        "| `REDIS_URL`              | Cache   | `__SET_IN_IGNORED_DOT_ENV__`      |\n" +
+        "| `SESSION_ENCRYPTION_KEY` | Key     | `__SET_IN_IGNORED_DOT_ENV__`      |",
+    );
+    expect(settings).toEqual({
+      OIDC_CLIENT_SECRET: "__SET_IN_IGNORED_DOT_ENV__",
+      REDIS_URL: "__SET_IN_IGNORED_DOT_ENV__",
+      SESSION_ENCRYPTION_KEY: "__SET_IN_IGNORED_DOT_ENV__",
+    });
+    const missing = { ...settings };
+    delete missing.OIDC_CLIENT_SECRET;
+    expect(() => verifyStartup(missing)).toThrow("OIDC_CLIENT_SECRET");
+    expect(() =>
+      verifyStartup({ ...settings, OIDC_CLIENT_SECRET: "" }),
+    ).toThrow("OIDC_CLIENT_SECRET");
+  });
   it("starts development using the copied template after replacing only private placeholders", () => {
     const template = readFileSync(
       new URL("../../.env.example", import.meta.url),
@@ -71,11 +97,7 @@ describe("standalone web configuration contract", () => {
     const table = guide
       .split("## Frontend")[1]
       .split("## Keycloak development realm")[0];
-    const settings = Object.fromEntries(
-      [...table.matchAll(/^\| `([A-Z_]+)` \|[^\n]*?\| `([^`]+)` \|/gm)].map(
-        (match) => [match[1], match[2]],
-      ),
-    );
+    const settings = readMarkdownSettings(table);
     verifyStartup(settings);
   });
 });

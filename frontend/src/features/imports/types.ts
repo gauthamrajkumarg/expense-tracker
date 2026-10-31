@@ -1,0 +1,14 @@
+import type { components } from "@/lib/api/generated/schema";
+type S = components["schemas"];
+export type Draft = S["ImportDraftResponse"];
+export type Source = S["ImportSourceResponse"];
+export type Profile = S["ImportProfileResponse"];
+export type Mapping = S["ImportMappingContract"];
+export type PreviewRequest = S["ImportPreviewRequest"];
+export type PreviewRow = S["ImportPreviewRowResponse"];
+export type RowPage = S["ImportRowsResponse"];
+export type Correction = S["ImportCorrectionContract"];
+export type Job = S["ImportJobResponse"];
+export type Results = S["ImportResultsResponse"];
+export type UploadRequest = S["ImportUploadRequest"];
+export type OperationRequest = S["ImportOperationRequest"];

@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text.Json;
 using ExpenseTracker.Application.Accounts;
 using ExpenseTracker.Application.Categories;
 using ExpenseTracker.Application.Identity;
@@ -20,40 +18,20 @@ public sealed record UpdateTransactionCommand(Guid AccountId, Guid CategoryId, s
 public sealed class TransactionService(ITransactionRepository repository, IFinancialAccountRepository accounts,
     ICategoryRepository categories, ILedgerWriteCoordinator writes, TimeProvider timeProvider, ITransactionNormalizationAccess normalization)
 {
+    private readonly TransactionCreationCore creation = new(repository, accounts, categories, timeProvider);
+
     public async Task<FinancialTransaction> GetAsync(UserIdentity owner, Guid id, CancellationToken cancellationToken) =>
         await repository.FindAsync(owner, id, cancellationToken) ?? throw new LedgerNotFoundException();
 
     public async Task<FinancialTransaction> CreateAsync(UserIdentity owner, CreateTransactionCommand command, CancellationToken cancellationToken)
     {
-        if (command.OperationId == Guid.Empty)
-            throw new DomainValidationException("operationId", "A nonempty operation UUID is required.");
-        // Fixed field order and typed UUID/date values make the request fingerprint independent
-        // of JSON layout. Preserve text verbatim so changed content always conflicts, even if invalid.
-        var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            command.AccountId,
-            command.CategoryId,
-            command.TransactionType,
-            command.Amount,
-            command.OccurredOn,
-            command.Note,
-            command.Currency,
-            command.Merchant
-        })));
+        var fingerprint = TransactionCreationCore.Fingerprint(command);
         FinancialTransaction transaction;
         try
         {
             transaction = await writes.ExecuteAsync(async ct =>
             {
-                var existing = await repository.FindCreateReceiptAsync(owner, command.OperationId, ct);
-                if (existing is not null) return Replay(existing, fingerprint);
-                var (account, category) = await References(owner, command.AccountId, command.CategoryId, command.Currency, ct);
-                var transaction = FinancialTransaction.Create(OwnerKey.Create(owner.Issuer, owner.Subject), account, category,
-                    command.TransactionType, MoneyAmount.Create(DecimalAmount.Parse(command.Amount, "amount")), command.OccurredOn, command.Note,
-                    DateTimeOffset.FromUnixTimeMilliseconds(timeProvider.GetUtcNow().ToUnixTimeMilliseconds()), command.Merchant);
-                await repository.CreateAsync(owner, transaction, ct);
-                await repository.SaveCreateReceiptAsync(owner, command.OperationId, new(fingerprint, transaction), ct);
-                return transaction;
+                return await creation.CreateAsync(owner, command, ct);
             }, cancellationToken);
         }
         catch
@@ -63,15 +41,11 @@ public sealed class TransactionService(ITransactionRepository repository, IFinan
             // If there is no receipt, propagate the failure: never attempt a second unkeyed write.
             var existing = await repository.FindCreateReceiptAsync(owner, command.OperationId, cancellationToken);
             if (existing is null) throw;
-            transaction = Replay(existing, fingerprint);
+            transaction = TransactionCreationCore.Replay(existing, fingerprint);
         }
         await NormalizeBestEffort(owner, transaction.Id, transaction.Version, command.OperationId, cancellationToken);
         return transaction;
     }
-
-    private static FinancialTransaction Replay(TransactionCreateReceipt receipt, string fingerprint) =>
-        receipt.Fingerprint == fingerprint ? receipt.Transaction :
-            throw new LedgerConflictException("The operation UUID was already used with a different transaction request.");
 
     public async Task<FinancialTransaction> UpdateAsync(UserIdentity owner, Guid id, UpdateTransactionCommand command, CancellationToken cancellationToken)
     {
@@ -91,7 +65,7 @@ public sealed class TransactionService(ITransactionRepository repository, IFinan
         return updated;
     }
 
-    private async Task NormalizeBestEffort(UserIdentity owner, Guid id, long version, Guid operationId, CancellationToken cancellationToken)
+    internal async Task NormalizeBestEffort(UserIdentity owner, Guid id, long version, Guid operationId, CancellationToken cancellationToken)
     {
         try { await normalization.NormalizeVersionAsync(owner, id, version, operationId, cancellationToken); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

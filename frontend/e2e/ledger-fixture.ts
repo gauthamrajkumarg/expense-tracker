@@ -172,6 +172,7 @@ export async function installLedger(
       });
     if (method === "GET" && path === "/api/profile")
       return json(currentProfile);
+    if (method === "GET" && path === "/api/imports/sources") return json([]);
     if (method === "PUT" && path === "/api/profile") {
       currentProfile = {
         ...currentProfile,

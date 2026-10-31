@@ -259,3 +259,11 @@ Use an architecture decision record in `docs/decisions/` when a change:
 - adopts a convention affecting multiple features
 
 This specification is intentionally small. New layers or services require a demonstrated need rather than anticipated complexity.
+
+## Statement import boundary
+
+Domain `Imports` owns bounded UTF-8 CSV parsing, explicit mapping conventions and versioned source identities. Application `Imports` owns preparation, immutable frozen commands, confirmation/retry and execution ports. Infrastructure implements private Mongo storage, owner quotas, transactional duplicate claims, lease fencing and hosted workers; API owns authenticated transport and limits. The web import feature consumes the generated client through the authenticated BFF.
+
+Preparation never creates ledger originals. Confirmation atomically freezes reviewed rows into a durable job and removes upload bytes. Each row reuses the shared ordinary creation core; its original, immutable receipt, duplicate claim, result and progress transition commit together. Normalization follows the outer commit. Unknown outcomes reconcile independently against persisted receipts/claims/results, using the same row operation UUID. Exact issuer/subject ownership and simple collation apply throughout.
+
+A certain source identity duplicate differs from a financial fingerprint possible match. A Keep decision authorizes only reviewed candidates; a later external match rejects that row as `review_changed`. Claims survive ledger edits/soft deletion. See the [runbook](runbooks/statement-import.md) for identity limitations, retention and collection inventory. Sprint 4 implementation remains subject to final integration acceptance.

@@ -17,6 +17,7 @@ public sealed class LedgerIndexes(IMongoDatabase database)
         try
         {
             if (initialized) return;
+            await ExpenseTracker.Infrastructure.Persistence.Imports.ImportIndexes.EnsureAsync(database, cancellationToken);
             var accounts = database.GetCollection<FinancialAccountDocument>("financialAccounts");
             var categories = database.GetCollection<CategoryDocument>("categories");
             await accounts.Indexes.CreateManyAsync(AccountIndexes(), cancellationToken);

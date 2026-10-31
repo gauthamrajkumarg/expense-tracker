@@ -1,3 +1,6 @@
+using ExpenseTracker.Infrastructure.Imports;
+using ExpenseTracker.Application.Imports;
+using ExpenseTracker.Infrastructure.Persistence.Imports;
 using ExpenseTracker.Application.DemoData;
 using ExpenseTracker.Application.Abstractions;
 using ExpenseTracker.Application.Accounts;
@@ -66,9 +69,28 @@ public static class DependencyInjection
         services.AddScoped<ICategoryRepository, MongoCategoryRepository>();
         services.AddScoped<ITransactionRepository, MongoTransactionRepository>();
         services.AddScoped<ICategoryUsage>(provider => provider.GetRequiredService<ITransactionRepository>());
+        services.AddScoped<IImportSourceRepository, MongoImportSourceRepository>();
+        services.AddScoped<IImportPreparationRepository, MongoImportPreparationRepository>();
+        services.AddScoped<IImportDuplicateReader, MongoImportDuplicateReader>();
+        services.AddOptions<ImportOptions>().Validate(value => value.WorkerCount is >= 0 and <= 2
+            && value.PollInterval > TimeSpan.Zero && value.PollInterval <= TimeSpan.FromSeconds(1)
+            && value.RenewalInterval > TimeSpan.Zero && value.RenewalInterval <= TimeSpan.FromSeconds(20)
+            && value.CleanupInterval > TimeSpan.Zero && value.CleanupInterval <= TimeSpan.FromMinutes(1),
+            "Import worker settings are invalid.").ValidateOnStart();
+        services.AddHostedService<ImportWorker>();
+        services.AddHostedService<ImportCleanupWorker>();
+        services.AddScoped<IImportJobRepository, MongoImportJobRepository>();
+        services.AddScoped<ImportJobService>();
+        services.AddScoped<ImportJobRunner>();
+        services.AddScoped<ImportSourceService>();
+        services.AddScoped<ImportPreparationService>();
+        services.AddScoped<IImportPreparationAccess>(provider => provider.GetRequiredService<ImportPreparationService>());
         services.AddScoped<FinancialAccountService>();
         services.AddScoped<CategoryService>();
         services.AddScoped<TransactionService>();
+        services.AddScoped<TransactionCreationCore>();
+        services.AddScoped<IImportExecutionRepository, MongoImportExecutionRepository>();
+        services.AddScoped<IImportRowCommitter, ImportRowCommitter>();
         services.AddScoped<ITransactionNormalizationRepository, MongoTransactionNormalizationRepository>();
         services.AddScoped<TransactionNormalizationService>();
         services.AddScoped<ITransactionNormalizationAccess>(provider => provider.GetRequiredService<TransactionNormalizationService>());

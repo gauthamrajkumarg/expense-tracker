@@ -23,6 +23,10 @@ npm --prefix frontend run test:e2e
 
 It exercises 320, 390, 768, 1024, 1440 and 1920 CSS-pixel layouts, keyboard/reflow and accessible preview/confirmation. CI retains bounded synthetic traces/screenshots only on failure.
 
+## Statement import
+
+Sprint 4 generic CSV import is implemented on this branch and awaits final integration acceptance. In the signed-in workspace, choose an account and stable import source, upload a supported CSV, select explicit column/date/number mappings, review corrections and possible duplicates, then confirm. Confirmation creates a durable job; accepted rows remain saved through partial failure. The [statement import runbook](docs/runbooks/statement-import.md) explains the 2 MiB/5,000-row limits, duplicate identity, retention, retry and recovery. No ledger rows are created before confirmation; confirmed jobs have no cancel or undo.
+
 ## Authentication foundation
 
 The application includes Keycloak authentication for the Next.js BFF and Expo mobile client, PostgreSQL identity persistence, encrypted Redis browser sessions, ASP.NET Core JWT validation and global logout. Aspire is the primary development entry point; Docker Compose is the portable fallback. The [authentication operating guide](docs/runbooks/authentication.md) covers private settings, login, revocation, readiness and exact automated/manual acceptance limits.

@@ -130,6 +130,9 @@ const PUBLIC_MESSAGES = new Set([
   "System categories cannot be changed.",
   "The account is archived.",
   "The category is archived.",
+  "The import input is invalid.",
+  "The import changed. Reload and retry with its current version.",
+  "The import draft has expired.",
 ]);
 const PUBLIC_FIELDS = new Set([
   "amount",
@@ -157,6 +160,16 @@ const PUBLIC_FIELDS = new Set([
   "locale",
   "localDate",
   "preferredAccountId",
+  "operationId",
+  "sourceId",
+  "filename",
+  "base64",
+  "csv",
+  "rows",
+  "financial",
+  "mapping",
+  "source",
+  "profile",
 ]);
 async function publicProblem(
   upstream: Response,
@@ -164,7 +177,7 @@ async function publicProblem(
   method: string,
 ): Promise<Response | null> {
   if (
-    ![400, 401, 403, 404, 409, 422, 429].includes(upstream.status) ||
+    ![400, 401, 403, 404, 409, 410, 413, 422, 429].includes(upstream.status) ||
     method === "HEAD" ||
     !/^application\/problem\+json(?:;|$)/i.test(
       upstream.headers.get("content-type") ?? "",
@@ -390,8 +403,14 @@ export async function proxyApiRequest(
       ),
     );
 
+  // Routing accepts case and trailing-slash aliases. Classify all accepted
+  // spellings identically while preserving the original upstream URL.
+  const policyPath = decodeURIComponent(new URL(request.url).pathname)
+    .replace(/\/+$/, "")
+    .toLowerCase();
   const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(), 5_000);
+  const upload = policyPath === "/api/imports/uploads" && method === "POST";
+  const timer = setTimeout(() => deadline.abort(), upload ? 20_000 : 5_000);
   const signal = AbortSignal.any([request.signal, deadline.signal]);
   const finish = () => {
     clearTimeout(timer);
@@ -411,6 +430,69 @@ export async function proxyApiRequest(
   if (method !== "GET" && method !== "HEAD" && request.body) {
     init.body = request.body;
     init.duplex = "half";
+  }
+  if (
+    request.body &&
+    (upload ||
+      (method === "PATCH" &&
+        /^\/api\/imports\/drafts\/[^/]+\/rows$/.test(policyPath)))
+  ) {
+    const cap = upload ? 3 * 1024 * 1024 : 256 * 1024;
+    const reader = request.body.getReader();
+    try {
+      if (
+        !/^application\/json(?:;|$)/i.test(
+          request.headers.get("content-type") ?? "",
+        ) ||
+        (request.headers.has("content-encoding") &&
+          request.headers.get("content-encoding") !== "identity")
+      ) {
+        void reader.cancel().catch(() => undefined);
+        finish();
+        return finishResponse(
+          safeError(415, "Unsupported import body", method),
+        );
+      }
+      const length = request.headers.get("content-length");
+      if (
+        length !== null &&
+        (!/^\d+$/.test(length) ||
+          !Number.isSafeInteger(Number(length)) ||
+          Number(length) > cap)
+      ) {
+        void reader.cancel().catch(() => undefined);
+        finish();
+        return finishResponse(safeError(413, "Import body too large", method));
+      }
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for (;;) {
+        const part = await abortable(reader.read(), signal);
+        if (part.done) break;
+        size += part.value.byteLength;
+        if (size > cap) {
+          void reader.cancel().catch(() => undefined);
+          finish();
+          return finishResponse(
+            safeError(413, "Import body too large", method),
+          );
+        }
+        chunks.push(part.value);
+      }
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      init.body = bytes;
+    } catch {
+      void reader.cancel().catch(() => undefined);
+      finish();
+      return finishResponse(safeError(503, "API unavailable; retry", method));
+    } finally {
+      reader.releaseLock();
+    }
   }
   let upstream: Response;
   try {
@@ -446,6 +528,8 @@ export async function proxyApiRequest(
       403: "Access denied",
       404: "Not found",
       409: "Request conflict",
+      410: "Import expired",
+      413: "Import body too large",
       422: "Invalid API request",
       429: "Too many requests; retry",
     };

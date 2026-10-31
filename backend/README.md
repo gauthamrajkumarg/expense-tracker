@@ -62,6 +62,12 @@ dotnet run --project backend/src/ExpenseTracker.Api
 
 The application validates MongoDB settings at startup and reports the missing key when a required value is blank. A successful `/alive` with failing `/health` means the process is running but the database is unavailable or authentication failed. Keep connection strings and other secrets out of logs and issue reports.
 
+## Statement import
+
+Authenticated `/api/imports` provides owned sources/profiles, bounded JSON/base64 uploads, versioned preparation and corrections, confirmation, job/results reads, explicit retry and pre-confirmation cancellation. Transport types are generated from OpenAPI. Application import services share the ordinary transaction creation core and immutable receipts; Mongo atomically commits each original, claim, result and counter update. Best-effort normalization runs after that commit.
+
+Two hosted worker loops and a cleanup service are composed into the API automatically. No separate broker, startup command or import environment setting is needed. Mongo must be a writable replica set. Read the [statement import runbook](../docs/runbooks/statement-import.md) before operating workers, inspecting failures or planning privacy deletion. CI requires the three live import persistence suites alongside the existing ledger suites.
+
 ## User profile
 
 Authenticated `GET /api/profile` atomically bootstraps the caller's profile. The initial

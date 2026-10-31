@@ -8,6 +8,24 @@ namespace ExpenseTracker.IntegrationTests;
 public sealed class OpenApiContractTests
 {
     [Fact]
+    public async Task Import_contract_has_decimal_strings_bounded_workflow_routes_and_separate_counts()
+    {
+        using var factory = new TestApiFactory().WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/openapi/v1.json"); response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement; var paths = root.GetProperty("paths");
+        foreach (var path in new[] { "/api/imports/sources", "/api/imports/sources/{id}", "/api/imports/sources/{sourceId}/profiles", "/api/imports/profiles/{id}", "/api/imports/uploads", "/api/imports/drafts/{id}", "/api/imports/drafts/{id}/preview", "/api/imports/drafts/{id}/rows", "/api/imports/drafts/{id}/confirm", "/api/imports/jobs/{id}", "/api/imports/jobs/{id}/rows", "/api/imports/jobs/{id}/retry" }) Assert.True(paths.TryGetProperty(path, out _), path);
+        var schemas = root.GetProperty("components").GetProperty("schemas");
+        Assert.Equal("string", schemas.GetProperty("ImportFinancialContract").GetProperty("properties").GetProperty("amount").GetProperty("type").GetString());
+        var job = schemas.GetProperty("ImportJobResponse").GetProperty("properties");
+        foreach (var count in new[] { "total", "pending", "accepted", "duplicate", "rejected", "correctedAccepted" }) Assert.True(job.TryGetProperty(count, out _));
+        var row = schemas.GetProperty("ImportPreviewRowResponse").GetProperty("properties");
+        foreach (var field in new[] { "original", "proposal", "categoryId", "note", "correctionApplied", "identityReview" }) Assert.True(row.TryGetProperty(field, out _));
+        var upload = paths.GetProperty("/api/imports/uploads").GetProperty("post").GetProperty("responses");
+        foreach (var status in new[] { "400", "401", "404", "409", "410", "413", "415", "429" }) Assert.True(upload.TryGetProperty(status, out _));
+    }
+    [Fact]
     public async Task DevelopmentDocumentDescribesNamedStatusResponse()
     {
         using var factory = new TestApiFactory().WithWebHostBuilder(builder =>

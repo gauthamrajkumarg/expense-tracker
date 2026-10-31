@@ -69,6 +69,7 @@ public static class Extensions
             {
                 metrics.AddMeter("ExpenseTracker.Authentication");
                 metrics.AddMeter("ExpenseTracker.Normalization");
+                metrics.AddMeter("ExpenseTracker.Imports");
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()
@@ -125,4 +126,3 @@ public static class Extensions
         }
     }
 }
-

@@ -6,18 +6,18 @@ For the primary Aspire workflow, store the private MongoDB, Keycloak, Redis and 
 
 ## Backend
 
-| Configuration key | Environment variable | Required | Example | Purpose |
-| --- | --- | --- | --- | --- |
-| `MongoDb:ConnectionString` | `MongoDb__ConnectionString` | Yes | `mongodb://localhost:27017` | MongoDB connection string |
-| `MongoDb:DatabaseName` | `MongoDb__DatabaseName` | Yes | `expense_tracker` | Application database name |
-| `Authentication:Issuer` | `Authentication__Issuer` | Yes | `https://identity.example.test/realms/expense-tracker` | Exact trusted public token issuer |
-| `Authentication:MetadataAddress` | `Authentication__MetadataAddress` | Yes | `https://identity.example.test/realms/expense-tracker/.well-known/openid-configuration` | Server-side discovery address |
-| `Authentication:Audience` | `Authentication__Audience` | Yes | `expense-tracker-api` | Exact API audience |
-| `KeycloakAdmin:BaseUrl` | `KeycloakAdmin__BaseUrl` | Yes | `https://identity.example.test` | Server-side Keycloak administration origin/base path |
-| `KeycloakAdmin:Realm` | `KeycloakAdmin__Realm` | Yes | `expense-tracker` | Realm matching the public issuer |
-| `KeycloakAdmin:ClientId` | `KeycloakAdmin__ClientId` | Yes | `expense-tracker-session-admin` | Backend-only service account client |
-| `KeycloakAdmin:ClientSecret` | `KeycloakAdmin__ClientSecret` | Yes | Supply through the secret store | Backend-only administration credential |
-| `ConnectionStrings:redis` | `ConnectionStrings__redis` | Yes | `localhost:6379,defaultDatabase=0` | Private authenticated StackExchange.Redis connection to the web's Redis server; database zero only |
+| Configuration key                | Environment variable              | Required | Example                                                                                 | Purpose                                                                                            |
+| -------------------------------- | --------------------------------- | -------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `MongoDb:ConnectionString`       | `MongoDb__ConnectionString`       | Yes      | `mongodb://localhost:27017`                                                             | MongoDB connection string                                                                          |
+| `MongoDb:DatabaseName`           | `MongoDb__DatabaseName`           | Yes      | `expense_tracker`                                                                       | Application database name                                                                          |
+| `Authentication:Issuer`          | `Authentication__Issuer`          | Yes      | `https://identity.example.test/realms/expense-tracker`                                  | Exact trusted public token issuer                                                                  |
+| `Authentication:MetadataAddress` | `Authentication__MetadataAddress` | Yes      | `https://identity.example.test/realms/expense-tracker/.well-known/openid-configuration` | Server-side discovery address                                                                      |
+| `Authentication:Audience`        | `Authentication__Audience`        | Yes      | `expense-tracker-api`                                                                   | Exact API audience                                                                                 |
+| `KeycloakAdmin:BaseUrl`          | `KeycloakAdmin__BaseUrl`          | Yes      | `https://identity.example.test`                                                         | Server-side Keycloak administration origin/base path                                               |
+| `KeycloakAdmin:Realm`            | `KeycloakAdmin__Realm`            | Yes      | `expense-tracker`                                                                       | Realm matching the public issuer                                                                   |
+| `KeycloakAdmin:ClientId`         | `KeycloakAdmin__ClientId`         | Yes      | `expense-tracker-session-admin`                                                         | Backend-only service account client                                                                |
+| `KeycloakAdmin:ClientSecret`     | `KeycloakAdmin__ClientSecret`     | Yes      | Supply through the secret store                                                         | Backend-only administration credential                                                             |
+| `ConnectionStrings:redis`        | `ConnectionStrings__redis`        | Yes      | `localhost:6379,defaultDatabase=0`                                                      | Private authenticated StackExchange.Redis connection to the web's Redis server; database zero only |
 
 ASP.NET Core maps `__` to nested configuration sections. Environment variables and command-line arguments override values from `appsettings.Local.json`.
 
@@ -29,18 +29,18 @@ Authentication and administration URLs require HTTPS outside Development. Aspire
 
 ## Frontend
 
-| Variable | Required | Example | Purpose |
-| --- | --- | --- | --- |
-| Browser API path | Not configurable | `/api` | Same-origin path used by the generated client in browser code |
-| `API_BASE_URL` | Yes, at server startup | `http://localhost:5000` | Server-only upstream for Next.js API proxying |
-| `OIDC_ISSUER` | Yes | `http://localhost:8080/realms/expense-tracker` | Exact public Keycloak issuer, shared with API `Authentication:Issuer` |
-| `OIDC_DISCOVERY_URL` | Yes | `http://localhost:8080/realms/expense-tracker/.well-known/openid-configuration` | Private server backchannel discovery address reachable from this web process |
-| `OIDC_CLIENT_ID` | Yes | `expense-tracker-web` | Confidential web client registered in this realm |
-| `OIDC_CLIENT_SECRET` | Yes | `__SET_IN_IGNORED_DOT_ENV__` | Private matching `KEYCLOAK_WEB_CLIENT_SECRET`; replace sentinel from the secret store |
-| `OIDC_REDIRECT_URI` | Yes | `http://localhost:3000/auth/callback` | Exact registered callback: `APP_ORIGIN` plus `/auth/callback` |
-| `APP_ORIGIN` | Yes | `http://localhost:3000` | Public web origin only; incoming Host must match this authority |
-| `REDIS_URL` | Yes | `__SET_IN_IGNORED_DOT_ENV__` | Private authenticated `redis(s)://` URL to the API's Redis server, database zero only |
-| `SESSION_ENCRYPTION_KEY` | Yes | `__SET_IN_IGNORED_DOT_ENV__` | Private independently random 32-byte key encoded as exactly 64 hex characters |
+| Variable                 | Required               | Example                                                                         | Purpose                                                                               |
+| ------------------------ | ---------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Browser API path         | Not configurable       | `/api`                                                                          | Same-origin path used by the generated client in browser code                         |
+| `API_BASE_URL`           | Yes, at server startup | `http://localhost:5000`                                                         | Server-only upstream for Next.js API proxying                                         |
+| `OIDC_ISSUER`            | Yes                    | `http://localhost:8080/realms/expense-tracker`                                  | Exact public Keycloak issuer, shared with API `Authentication:Issuer`                 |
+| `OIDC_DISCOVERY_URL`     | Yes                    | `http://localhost:8080/realms/expense-tracker/.well-known/openid-configuration` | Private server backchannel discovery address reachable from this web process          |
+| `OIDC_CLIENT_ID`         | Yes                    | `expense-tracker-web`                                                           | Confidential web client registered in this realm                                      |
+| `OIDC_CLIENT_SECRET`     | Yes                    | `__SET_IN_IGNORED_DOT_ENV__`                                                    | Private matching `KEYCLOAK_WEB_CLIENT_SECRET`; replace sentinel from the secret store |
+| `OIDC_REDIRECT_URI`      | Yes                    | `http://localhost:3000/auth/callback`                                           | Exact registered callback: `APP_ORIGIN` plus `/auth/callback`                         |
+| `APP_ORIGIN`             | Yes                    | `http://localhost:3000`                                                         | Public web origin only; incoming Host must match this authority                       |
+| `REDIS_URL`              | Yes                    | `__SET_IN_IGNORED_DOT_ENV__`                                                    | Private authenticated `redis(s)://` URL to the API's Redis server, database zero only |
+| `SESSION_ENCRYPTION_KEY` | Yes                    | `__SET_IN_IGNORED_DOT_ENV__`                                                    | Private independently random 32-byte key encoded as exactly 64 hex characters         |
 
 Browser code must always use the relative `/api` path. The Next.js server proxies that path to `API_BASE_URL`, which Aspire or Compose supplies at runtime, allowing the same built web image digest to move between environments. Startup validation rejects a missing, blank, invalid, or credential-bearing absolute URL without disclosing its value. Image builds do not require this setting. Never add a `NEXT_PUBLIC_` API origin: Next.js would freeze it into browser-visible build output. Server-only values must remain unprefixed and must not cross the client boundary.
 
@@ -52,9 +52,9 @@ Use the same private web-client secret imported into Keycloak and the same Redis
 
 The version-controlled `deploy/keycloak/realms/expense-tracker-realm.json` defines the `expense-tracker` realm with the `user` role, self-registration, password recovery, and a 900-second access-token lifetime. Web and mobile access tokens include the `expense-tracker-api` audience. The export contains no human seed users or signing material. Its only user record is the non-human service account associated with `expense-tracker-session-admin`, which has no password or other user credentials. Keycloak represents service-account permission assignments as user records, so this record makes session revocation reproducible without manual permission provisioning. Password-recovery email delivery additionally requires environment-specific SMTP configuration; enabling the flow alone does not configure mail delivery.
 
-| Variable | Required | Example | Purpose |
-| --- | --- | --- | --- |
-| `KEYCLOAK_WEB_CLIENT_SECRET` | At realm import | `__SET_IN_IGNORED_DOT_ENV__` | Confidential `expense-tracker-web` credential, held only by Keycloak and the Next.js server |
+| Variable                               | Required        | Example                      | Purpose                                                                                                  |
+| -------------------------------------- | --------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `KEYCLOAK_WEB_CLIENT_SECRET`           | At realm import | `__SET_IN_IGNORED_DOT_ENV__` | Confidential `expense-tracker-web` credential, held only by Keycloak and the Next.js server              |
 | `KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET` | At realm import | `__SET_IN_IGNORED_DOT_ENV__` | Backend-only `expense-tracker-session-admin` service-account credential for user-wide session revocation |
 
 Generate distinct unpredictable values in the ignored root `.env` or the platform secret store, and supply them to the Keycloak process. These examples are sentinels, not usable shared secrets. [Keycloak realm import](https://www.keycloak.org/server/importExport) substitutes `${KEYCLOAK_WEB_CLIENT_SECRET}` and `${KEYCLOAK_SESSION_ADMIN_CLIENT_SECRET}` from its environment. The same values must be supplied to the corresponding server-side consumers. Never place either credential in mobile configuration, `NEXT_PUBLIC_` variables, logs, rendered configuration shared with others, or committed files. Environment substitution occurs at import; startup import skips an existing realm, so changing an environment value alone does not rotate a persisted client's secret. Rotate through Keycloak's supported administration flow and update its server-side consumer together.
@@ -91,7 +91,6 @@ For the Compose fallback, copy the root `.env.example` to an ignored `.env` and 
 
 Supply every required backend setting from the Backend table and `API_BASE_URL` plus all eight authentication variables from the Frontend table through the deployment environment. Keep the MongoDB connection, authenticated Redis connection/URL, backend administration secret, web-client secret and session key in the platform secret store. Use normal server configuration for public issuer/origin, exact callbacks, client IDs, audience, realm and private routing addresses. Backend and web must share the exact issuer and Redis database-zero store; register the web client to issue the `expense-tracker-api` audience expected by the API. The web server forwards the browser's same-origin `/api` traffic; promote the same built image without rebuilding per environment. Environment variables take precedence over local JSON; do not deploy `appsettings.Local.json` or frontend local environment files.
 
-
 ## Historical exchange-rate source
 
 Historical rates in Development and test environments come from the committed `Fixtures/exchange-rates.v1.json`; there is no private rate credential, live network provider setting or Redis rate cache. Production and Staging use an unavailable provider. Exact fixture dates and pairs, provenance, recalculation, and operational limits are described in the [currency normalization runbook](runbooks/currency-normalization.md). Configure a transaction-capable MongoDB replica set for persisted cache entries, snapshots and demo markers.
@@ -109,3 +108,9 @@ The `synthetic-cross-border-v1` data set contains five clearly labelled `DEMO - 
 A durable marker is scoped to the exact authenticated issuer, subject, and data-set version. The initial wallet/category creation and marker commit atomically; retries then replay stored transaction operation UUIDs through the ordinary immutable receipts. Concurrent/restarted bootstrap converges without duplicate accounts, categories, transactions, or snapshots. Existing owned accounts, categories, or transactions—including archived/deleted history—cause a permanent skipped marker and no synthetic ledger writes. During an interrupted seed, detected real additions or edits/archives/deletes of seeded resources abandon the remaining rows and preserve all existing data. The eligibility checks observe database snapshots; an ordinary user write racing immediately after a check can coexist with a synthetic row, but is never changed or deleted by seeding.
 
 Disabling the setting stops future seeding and preserves the ledger. A completed/skipped/abandoned marker is not reset automatically. Use a separate fresh local test account for another demo; no cleanup endpoint or automatic deletion of user data is provided.
+
+## Statement import runtime
+
+Imports reuse the API MongoDB replica-set connection and existing authentication/BFF configuration. No new environment variable, public upload URL, filesystem mount, Redis queue or external service is required. `ImportOptions` is intentionally not configuration-bound: production defaults are two worker loops, one-second polling, 20-second renewal and one-minute cleanup. Test composition alone can lower timings or disable workers/cleanup. Do not invent `Imports__*` overrides; they have no binding.
+
+Input caps and retention are product constants, not deployment knobs: decoded CSV 2 MiB, upload JSON 3 MiB, 5,000 records, 32 columns, header 200 characters, cell 4,096 characters; corrections 50 rows/256 KiB; persisted draft/approved payload 8 MiB. The upload BFF deadline is 20 seconds; other proxy routes retain five seconds. Raw/unconfirmed payload expires after 24 hours; failed retryable frozen rows have a seven-day window from confirmation. Active confirmed jobs are protected from draft expiry. See the [runbook](runbooks/statement-import.md) for quotas, recovery and privacy.
