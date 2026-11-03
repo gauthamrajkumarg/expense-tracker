@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { Results } from "./types";
 const reasons: Record<string, string> = {
@@ -42,12 +43,12 @@ export function ImportResults({
                 </p>
               )}
               {row.transactionId && (
-                <a
-                  href="#transactions"
+                <Link
+                  href="/transactions"
                   className="inline-flex min-h-11 items-center py-2 underline"
                 >
                   View ledger history
-                </a>
+                </Link>
               )}
             </li>
           ))}

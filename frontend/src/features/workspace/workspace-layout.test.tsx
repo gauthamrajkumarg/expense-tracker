@@ -135,6 +135,35 @@ describe("WorkspaceLayout", () => {
     expect(screen.queryByRole("heading", { name: "Private" })).toBeNull();
   });
 
+  it("keeps completed users in the workspace when their only account is archived", async () => {
+    installLedgerApi(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/profile")
+        return Response.json({
+          ...profile,
+          displayName: "Sam",
+          homeCurrency: "THB",
+        });
+      if (path === "/api/accounts")
+        return Response.json([{ ...account, status: "archived" }]);
+    });
+
+    render(
+      <ThemeProvider>
+        <WorkspaceLayout>
+          <h1>Private</h1>
+        </WorkspaceLayout>
+      </ThemeProvider>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Private" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Make yourself at home" }),
+    ).toBeNull();
+  });
+
   it("enters the dashboard after completing onboarding", async () => {
     let completed = false;
     installLedgerApi(async (request) => {
@@ -176,9 +205,18 @@ describe("WorkspaceLayout", () => {
       await screen.findByRole("textbox", { name: "Display name" }),
       "Sam",
     );
-    await user.type(screen.getByRole("textbox", { name: "Home currency" }), "THB");
-    await user.type(screen.getByRole("textbox", { name: "Account name" }), "Everyday");
-    await user.type(screen.getByRole("textbox", { name: "Account currency" }), "THB");
+    await user.type(
+      screen.getByRole("textbox", { name: "Home currency" }),
+      "THB",
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Account name" }),
+      "Everyday",
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Account currency" }),
+      "THB",
+    );
     await user.click(screen.getByRole("button", { name: "Start my ledger" }));
 
     await waitFor(() =>

@@ -59,7 +59,7 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     const ledger = await installLedger(page);
     const fixture = await installImportFixture(page);
-    await openLedger(page);
+    await openLedger(page, "/imports");
     await map(page);
     if (
       process.env.IMPORT_VISUAL_CHECK === "1" &&
@@ -136,15 +136,9 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
       exact: true,
     });
     await expect(progress).toBeFocused();
-    await page
-      .getByRole("button", { name: "Add transaction", exact: true })
-      .focus();
     await expect(
       page.getByText("Import failed · Partial success"),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Add transaction", exact: true }),
-    ).toBeFocused();
     const retry = page.getByRole("button", {
       name: "Retry unfinished rows",
       exact: true,
@@ -162,6 +156,8 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
       await page.screenshot({
         path: `../.superpowers/sdd/2026-10-24-statement-import/import-results-${width}.png`,
       });
+    await page.getByRole("link", { name: "View ledger history" }).click();
+    await expect(page).toHaveURL(/\/transactions$/);
     await expect(
       page.getByRole("button", { name: "Add transaction", exact: true }),
     ).toBeEnabled();
@@ -178,7 +174,7 @@ test("same-file duplicates remain skipped with keyboard and 200% root font", asy
   await page.setViewportSize({ width: 390, height: 900 });
   const ledger = await installLedger(page);
   const fixture = await installImportFixture(page, "same-file");
-  await openLedger(page);
+  await openLedger(page, "/imports");
   await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
   await map(page);
   const review = page.getByRole("region", {

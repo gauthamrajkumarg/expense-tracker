@@ -11,10 +11,9 @@ describe("Breadcrumbs", () => {
     });
     const items = within(navigation).getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(within(items[0]).getByRole("link", { name: "Home" })).toHaveAttribute(
-      "href",
-      "/dashboard",
-    );
+    expect(
+      within(items[0]).getByRole("link", { name: "Home" }),
+    ).toHaveAttribute("href", "/dashboard");
     expect(items[1]).toHaveTextContent("Transactions");
     expect(items[1]).toHaveAttribute("aria-current", "page");
     expect(within(items[1]).queryByRole("link")).not.toBeInTheDocument();

@@ -4,10 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 
 export type AccountState =
-  | "checking"
-  | "signed-in"
-  | "signed-out"
-  | "unavailable";
+  "checking" | "signed-in" | "signed-out" | "unavailable";
 type LogoutAction = "/auth/logout" | "/auth/logout-all";
 const RETRY = "We could not complete sign out. Try again.";
 

@@ -2,20 +2,14 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  AccountMenu,
-  type AccountState,
-} from "@/components/auth/account-menu";
+import { AccountMenu, type AccountState } from "@/components/auth/account-menu";
 import { Breadcrumbs } from "@/components/shell/breadcrumbs";
 import { ProductShell } from "@/components/shell/product-shell";
 import { findWorkspaceRoute } from "@/components/shell/workspace-routes";
 import { Button } from "@/components/ui/button";
 import { FormSummary } from "@/components/ui/field";
 import { OnboardingFlow } from "@/features/onboarding/onboarding-flow";
-import {
-  WorkspaceProvider,
-  useWorkspaceBoundary,
-} from "./workspace-context";
+import { WorkspaceProvider, useWorkspaceBoundary } from "./workspace-context";
 
 function returnTo(pathname: string) {
   return findWorkspaceRoute(pathname)?.path ?? "/dashboard";
@@ -27,12 +21,11 @@ function WorkspaceBoundary({ children }: { children: ReactNode }) {
   const { data, error, loading, refresh } = useWorkspaceBoundary();
   const ready = Boolean(
     data?.profile.displayName &&
-      data.profile.homeCurrency &&
-      data.accounts.some((account) => account.status === "active"),
+    data.profile.homeCurrency &&
+    data.accounts.length,
   );
 
-  if (loading)
-    return <p role="status">Getting your workspace ready…</p>;
+  if (loading) return <p role="status">Getting your workspace ready…</p>;
 
   if (error)
     return (

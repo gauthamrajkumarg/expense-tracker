@@ -41,6 +41,15 @@ type WorkspaceContextValue = {
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
+async function loadWorkspaceData(): Promise<WorkspaceData> {
+  const [profile, accounts, categories] = await Promise.all([
+    ledgerApi.profile(),
+    ledgerApi.accounts(true),
+    ledgerApi.categories(),
+  ]);
+  return { profile, accounts, categories };
+}
+
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [error, setError] = useState<LedgerError | null>(null);
@@ -51,12 +60,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setError(null);
     try {
-      const [profile, accounts, categories] = await Promise.all([
-        ledgerApi.profile(),
-        ledgerApi.accounts(true),
-        ledgerApi.categories(),
-      ]);
-      setData({ profile, accounts, categories });
+      setData(await loadWorkspaceData());
     } catch (error) {
       setError(error as LedgerError);
     } finally {
@@ -65,8 +69,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    let live = true;
+    loadWorkspaceData()
+      .then((loaded) => {
+        if (live) setData(loaded);
+      })
+      .catch((error) => {
+        if (live) setError(error as LedgerError);
+      })
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const workspace = useMemo<WorkspaceState | null>(() => {
     if (!data) return null;
@@ -80,9 +97,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setData((current) => (current ? { ...current, accounts } : current)),
       refreshCategories: async () => {
         const categories = await ledgerApi.categories();
-        setData((current) =>
-          current ? { ...current, categories } : current,
-        );
+        setData((current) => (current ? { ...current, categories } : current));
       },
     };
   }, [data, revision]);

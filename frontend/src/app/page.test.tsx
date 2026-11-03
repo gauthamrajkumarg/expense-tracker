@@ -11,15 +11,13 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
   useRouter: () => ({ replace: navigation.replace }),
 }));
-beforeEach(() =>
-  {
-    navigation.replace.mockReset();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json({ authenticated: false })),
-    );
-  },
-);
+beforeEach(() => {
+  navigation.replace.mockReset();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ authenticated: false })),
+  );
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Home", () => {

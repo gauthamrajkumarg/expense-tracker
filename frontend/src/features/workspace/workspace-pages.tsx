@@ -159,10 +159,7 @@ export function RulesPage() {
         title="Rules"
         description="Create explainable rules, preview their reach, then choose when to apply them."
       />
-      <RuleManager
-        categories={categories}
-        onApplied={incrementRevision}
-      />
+      <RuleManager categories={categories} onApplied={incrementRevision} />
     </section>
   );
 }

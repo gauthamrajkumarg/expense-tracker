@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/package-standalone.mjs",
+    "build": "next build --webpack && node scripts/package-standalone.mjs",
     "start": "node .next/standalone/standalone-bootstrap.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
