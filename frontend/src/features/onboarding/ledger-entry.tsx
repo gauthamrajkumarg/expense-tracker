@@ -1,11 +1,16 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AccountMenu } from "@/components/auth/account-menu";
 import { ProductShell } from "@/components/shell/product-shell";
 import { OnboardingFlow } from "./onboarding-flow";
 export function LedgerEntry() {
+  const router = useRouter();
   const [authenticated, setAuthenticated] = useState(false);
   const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (authenticated && ready) router.replace("/dashboard");
+  }, [authenticated, ready, router]);
   return (
     <ProductShell
       accountControls={

@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 
-type AccountState = "checking" | "signed-in" | "signed-out" | "unavailable";
+export type AccountState =
+  | "checking"
+  | "signed-in"
+  | "signed-out"
+  | "unavailable";
 type LogoutAction = "/auth/logout" | "/auth/logout-all";
 const RETRY = "We could not complete sign out. Try again.";
 
@@ -32,7 +36,11 @@ async function checkAccount(signal: AbortSignal): Promise<boolean> {
 
 export function AccountMenu({
   onAuthenticationChange,
-}: { onAuthenticationChange?: (authenticated: boolean) => void } = {}) {
+  onStateChange,
+}: {
+  onAuthenticationChange?: (authenticated: boolean) => void;
+  onStateChange?: (state: AccountState) => void;
+} = {}) {
   const [account, setAccount] = useState<AccountState>("checking");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,9 +53,10 @@ export function AccountMenu({
   const shouldFocus = useRef(false);
 
   useEffect(() => {
+    onStateChange?.(account);
     if (account !== "checking")
       onAuthenticationChange?.(account === "signed-in");
-  }, [account, onAuthenticationChange]);
+  }, [account, onAuthenticationChange, onStateChange]);
 
   useEffect(() => {
     let live = true;

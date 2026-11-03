@@ -1,14 +1,24 @@
-import { installLedgerApi } from "@/test/ledger-api";
+import { account, installLedgerApi, profile } from "@/test/ledger-api";
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "./page";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import userEvent from "@testing-library/user-event";
+
+const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ replace: navigation.replace }),
+}));
 beforeEach(() =>
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ authenticated: false })),
-  ),
+  {
+    navigation.replace.mockReset();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ authenticated: false })),
+    );
+  },
 );
 afterEach(() => vi.unstubAllGlobals());
 
@@ -50,6 +60,27 @@ describe("Home", () => {
       await screen.findByRole("heading", { name: "Make yourself at home" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Demo data")).not.toBeInTheDocument();
+  });
+  it("sends a signed-in user with a completed profile to the dashboard", async () => {
+    installLedgerApi(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/profile")
+        return Response.json({
+          ...profile,
+          displayName: "Sam",
+          homeCurrency: "THB",
+        });
+      if (path === "/api/accounts") return Response.json([account]);
+    });
+
+    render(
+      <ThemeProvider>
+        <Home />
+      </ThemeProvider>,
+    );
+
+    await screen.findByRole("heading", { name: "Your ledger, Sam" });
+    expect(navigation.replace).toHaveBeenCalledWith("/dashboard");
   });
   it("identifies the product and its cross-border purpose with account access", async () => {
     render(
