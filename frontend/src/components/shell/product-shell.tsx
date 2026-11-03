@@ -1,28 +1,29 @@
+"use client";
+
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { List, Tags, WalletCards } from "lucide-react";
+import { WalletCards } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { workspaceRoutes } from "./workspace-routes";
 
-const destinations = [
-  { href: "#workspace", label: "Transactions", Icon: List },
-  { href: "#accounts", label: "Accounts", Icon: WalletCards },
-  { href: "#categories", label: "Categories", Icon: Tags },
-];
 function Navigation({ mobile }: { mobile: boolean }) {
+  const pathname = usePathname();
   return (
     <nav
       aria-label={mobile ? "Mobile primary" : "Desktop primary"}
       className={mobile ? "product-bottom-nav" : "product-sidebar-nav"}
     >
-      {destinations.map(({ href, label, Icon }) => (
-        <a
-          key={href}
-          href={href}
+      {workspaceRoutes.map(({ path, label, Icon }) => (
+        <Link
+          key={path}
+          href={path}
+          aria-current={pathname === path ? "page" : undefined}
           className="min-h-11 min-w-11 rounded-xl p-3 text-sm font-semibold"
         >
           <Icon aria-hidden="true" className="size-5 shrink-0" />
           <span>{label}</span>
-        </a>
+        </Link>
       ))}
     </nav>
   );
