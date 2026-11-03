@@ -34,9 +34,11 @@ async function checkAccount(signal: AbortSignal): Promise<boolean> {
 export function AccountMenu({
   onAuthenticationChange,
   onStateChange,
+  onSignedOut,
 }: {
   onAuthenticationChange?: (authenticated: boolean) => void;
   onStateChange?: (state: AccountState) => void;
+  onSignedOut?: () => void;
 } = {}) {
   const [account, setAccount] = useState<AccountState>("checking");
   const [pending, setPending] = useState(false);
@@ -145,6 +147,7 @@ export function AccountMenu({
         void response.body?.cancel().catch(() => undefined);
         if (response.status === 303 || response.type === "opaqueredirect") {
           if (mounted.current) {
+            onSignedOut?.();
             setAccount("signed-out");
             setNotice("Signed out.");
           }
@@ -166,6 +169,7 @@ export function AccountMenu({
         const authenticated = await checkAccount(check.signal);
         if (mounted.current) {
           setAccount(authenticated ? "signed-in" : "signed-out");
+          if (!authenticated) onSignedOut?.();
           setError(
             authenticated
               ? RETRY

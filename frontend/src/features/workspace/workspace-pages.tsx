@@ -77,7 +77,14 @@ export function ImportsPage() {
 }
 
 export function AccountsPage() {
-  const { profile, accounts, setAccounts, incrementRevision } = useWorkspace();
+  const {
+    profile,
+    accounts,
+    setAccounts,
+    addAccount,
+    updateAccount,
+    incrementRevision,
+  } = useWorkspace();
   return (
     <section className="space-y-5">
       <PageHeader
@@ -98,11 +105,7 @@ export function AccountsPage() {
               <AccountMaintenance
                 account={account}
                 onChanged={(changed) => {
-                  setAccounts(
-                    accounts.map((item) =>
-                      item.id === changed.id ? changed : item,
-                    ),
-                  );
+                  updateAccount(changed);
                   incrementRevision();
                 }}
               />
@@ -121,7 +124,7 @@ export function AccountsPage() {
             incrementRevision();
           }}
           onCreated={(account) => {
-            setAccounts([...accounts, account]);
+            addAccount(account);
             incrementRevision();
           }}
         />

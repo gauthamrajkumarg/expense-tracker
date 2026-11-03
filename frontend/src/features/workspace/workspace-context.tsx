@@ -28,6 +28,8 @@ export type WorkspaceState = WorkspaceData & {
   incrementRevision: () => void;
   setProfile: (profile: Profile) => void;
   setAccounts: (accounts: Account[]) => void;
+  addAccount: (account: Account) => void;
+  updateAccount: (account: Account) => void;
   refreshCategories: () => Promise<void>;
 };
 
@@ -95,6 +97,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setData((current) => (current ? { ...current, profile } : current)),
       setAccounts: (accounts) =>
         setData((current) => (current ? { ...current, accounts } : current)),
+      addAccount: (account) =>
+        setData((current) =>
+          current
+            ? { ...current, accounts: [...current.accounts, account] }
+            : current,
+        ),
+      updateAccount: (account) =>
+        setData((current) =>
+          current
+            ? {
+                ...current,
+                accounts: current.accounts.map((item) =>
+                  item.id === account.id ? account : item,
+                ),
+              }
+            : current,
+        ),
       refreshCategories: async () => {
         const categories = await ledgerApi.categories();
         setData((current) => (current ? { ...current, categories } : current));

@@ -77,6 +77,67 @@ describe("WorkspaceLayout", () => {
     expect(screen.queryByRole("heading", { name: "Private" })).toBeNull();
   });
 
+  it("returns an explicitly signed-out user to the public landing page", async () => {
+    installLedgerApi(async (request) => {
+      if (new URL(request.url).pathname === "/auth/logout")
+        return new Response(null, { status: 303 });
+    });
+
+    render(
+      <ThemeProvider>
+        <WorkspaceLayout>
+          <h1>Private</h1>
+        </WorkspaceLayout>
+      </ThemeProvider>,
+    );
+
+    await userEvent.click(
+      await screen.findByText("Account", { selector: "summary" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sign out this device" }),
+    );
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/"));
+    expect(navigation.replace).not.toHaveBeenCalledWith(
+      "/auth/login?returnTo=%2Ftransactions",
+    );
+  });
+
+  it("keeps partial logout feedback while leaving for the public page", async () => {
+    let authenticated = true;
+    installLedgerApi(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/auth/logout-all") {
+        authenticated = false;
+        throw new TypeError("provider unavailable");
+      }
+      if (path === "/auth/session") return Response.json({ authenticated });
+    });
+
+    render(
+      <ThemeProvider>
+        <WorkspaceLayout>
+          <h1>Private</h1>
+        </WorkspaceLayout>
+      </ThemeProvider>,
+    );
+
+    await userEvent.click(
+      await screen.findByText("Account", { selector: "summary" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sign out all devices" }),
+    );
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/"));
+    expect(
+      await screen.findByText(
+        "Signed out here. We could not confirm sign out of other sessions.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("keeps a failed session check retryable without redirecting", async () => {
     installLedgerApi(async (request) => {
       if (new URL(request.url).pathname === "/auth/session")

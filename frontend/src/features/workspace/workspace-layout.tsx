@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AccountMenu, type AccountState } from "@/components/auth/account-menu";
 import { Breadcrumbs } from "@/components/shell/breadcrumbs";
@@ -62,9 +62,14 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [account, setAccount] = useState<AccountState>("checking");
+  const explicitSignOut = useRef(false);
 
   useEffect(() => {
     if (account !== "signed-out") return;
+    if (explicitSignOut.current) {
+      router.replace("/");
+      return;
+    }
     router.replace(
       `/auth/login?returnTo=${encodeURIComponent(returnTo(pathname))}`,
     );
@@ -73,7 +78,14 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
   const signedIn = account === "signed-in";
   return (
     <ProductShell
-      accountControls={<AccountMenu onStateChange={setAccount} />}
+      accountControls={
+        <AccountMenu
+          onStateChange={setAccount}
+          onSignedOut={() => {
+            explicitSignOut.current = true;
+          }}
+        />
+      }
       navigationEnabled={signedIn}
     >
       {signedIn && <Breadcrumbs pathname={pathname} />}
