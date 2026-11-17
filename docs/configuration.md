@@ -44,6 +44,23 @@ Authentication and administration URLs require HTTPS outside Development. Aspire
 
 Browser code must always use the relative `/api` path. The Next.js server proxies that path to `API_BASE_URL`, which Aspire or Compose supplies at runtime, allowing the same built web image digest to move between environments. Startup validation rejects a missing, blank, invalid, or credential-bearing absolute URL without disclosing its value. Image builds do not require this setting. Never add a `NEXT_PUBLIC_` API origin: Next.js would freeze it into browser-visible build output. Server-only values must remain unprefixed and must not cross the client boundary.
 
+### Authenticated workspace routes
+
+The public `/` route remains the signed-out landing page. A signed-in user with a completed profile continues to `/dashboard`; an incomplete profile completes the existing onboarding flow first. The authenticated workspace uses these separately addressable routes:
+
+- `/dashboard`
+- `/transactions`
+- `/imports`
+- `/accounts`
+- `/categories`
+- `/rules`
+- `/exports`
+- `/settings/profile`
+
+Desktop and mobile menus, active-page state, and breadcrumbs share one typed route registry. Direct visits and browser back/forward are supported. An anonymous visit to a workspace route begins sign-in with a validated same-origin `returnTo`, while a session-status dependency failure remains retryable instead of being treated as signed out.
+
+The personal MVP has one workspace permission: `authenticated`. Every signed-in user can access every menu and route, and menu visibility is never treated as authorization. Feature-specific Keycloak roles, role assignment administration, organization membership, and per-feature API policies are deferred; the registry's explicit permission field is the extension boundary for that later work.
+
 `API_BASE_URL` is an absolute HTTP(S) base URL without credentials, query or fragment and must not end in `/api`; the proxy appends that path. All eight authentication variables are required at web startup but are not required for image builds. `OIDC_ISSUER` must exactly equal the provider's public issuer; a private discovery address does not change issuer trust. The local host process uses `localhost:8080` discovery, while Compose uses `http://keycloak:8080/realms/expense-tracker/.well-known/openid-configuration`; container DNS such as `keycloak`, `redis` or `api` is only reachable inside that network. Public web/issuer URLs require HTTPS outside loopback development; discovery also requires HTTPS for deployed web origins. Register the exact HTTPS callback and origin in Keycloak, with no wildcard redirects.
 
 Use the same private web-client secret imported into Keycloak and the same Redis password as the API. A host-local Redis URL is `redis://:<private password>@localhost:6379/0`; use URI-unreserved password characters or correctly encode credentials. Redis paths may be omitted, `/` or `/0`, with no query or fragment; other databases are rejected. Generate `SESSION_ENCRYPTION_KEY` with the runbook's cryptographic generator, reuse it across web replicas, and keep it distinct from every other secret. It must be exactly 64 hexadecimal characters, not base64. These template sentinels are intentionally unusable and must be replaced privately.

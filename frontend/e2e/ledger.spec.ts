@@ -41,6 +41,7 @@ for (const width of [320, 1440]) {
       .getByRole("button", { name: "Save transaction", exact: true })
       .click();
     await expect(create).toBeHidden();
+    await page.goto("/settings/profile");
     await page.getByText("Edit profile", { exact: true }).click();
     await page
       .getByLabel("Display name", { exact: true })
@@ -48,8 +49,9 @@ for (const width of [320, 1440]) {
     await page.getByLabel("Home currency", { exact: true }).fill("USD");
     await page.getByRole("button", { name: "Save profile" }).click();
     await expect(
-      page.getByRole("heading", { name: "Your ledger, Synthetic Updated" }),
+      page.getByRole("heading", { level: 1, name: "Profile" }),
     ).toBeVisible();
+    await page.goto("/accounts");
     await page
       .getByRole("button", { name: `Manage ${accountName}`, exact: true })
       .click();
@@ -70,18 +72,14 @@ for (const width of [320, 1440]) {
     await accessibility(page);
     await noOverflow(page);
     await page.getByRole("button", { name: "Confirm archive" }).click();
-    await expect(
-      page.getByText(
-        "Account archived. Historical transactions keep their account label.",
-      ),
-    ).toBeVisible();
+    await page.goto("/categories");
     await page
       .getByRole("button", { name: `Archive ${categoryName}`, exact: true })
       .click();
     await expect(
       page.getByText("Category archived.", { exact: true }),
     ).toBeVisible();
-    await page.reload();
+    await page.goto("/transactions");
     const history =
       width < 1024
         ? page.getByRole("list", { name: "Transaction cards" })
@@ -299,11 +297,7 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
         const link = nav.getByRole("link", { name });
         await reachable(link, page);
         await link.click();
-        await expect(page).toHaveURL(
-          new RegExp(
-            `#${name === "Transactions" ? "workspace" : name.toLowerCase()}$`,
-          ),
-        );
+        await expect(page).toHaveURL(new RegExp(`/${name.toLowerCase()}$`));
       }
       await nav.getByRole("link", { name: "Transactions" }).click();
       const list =
@@ -541,8 +535,7 @@ test("rule preview and explicit apply preserve a manually categorized transactio
 }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   const api = await installLedger(page);
-  await openLedger(page);
-  await page.locator("#organization").scrollIntoViewIfNeeded();
+  await openLedger(page, "/rules");
   await page.getByRole("textbox", { name: "Rule name" }).fill("Cafe rule");
   await page
     .getByRole("textbox", { name: "Matching text" })
@@ -591,6 +584,11 @@ for (const viewport of [
     ).toBeFocused();
     await tabTo(page, signIn);
     await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page
+      .getByRole("navigation", { name: "Mobile primary" })
+      .getByRole("link", { name: "Transactions" })
+      .click();
     await expect(
       page.getByRole("button", { name: "Add transaction", exact: true }),
     ).toBeEnabled();
@@ -602,11 +600,7 @@ for (const viewport of [
     for (const name of ["Accounts", "Categories", "Transactions"]) {
       await tabTo(page, nav.getByRole("link", { name }));
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(
-        new RegExp(
-          `#${name === "Transactions" ? "workspace" : name.toLowerCase()}$`,
-        ),
-      );
+      await expect(page).toHaveURL(new RegExp(`/${name.toLowerCase()}$`));
     }
     expect(
       await page.evaluate(

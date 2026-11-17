@@ -3,6 +3,11 @@ import { axe } from "vitest-axe";
 import { expect, it } from "vitest";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { ProductShell } from "./product-shell";
+import { vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/transactions",
+}));
 
 it("offers equivalent phone bottom and desktop sidebar navigation with a focusable skip destination", async () => {
   const { container } = render(
@@ -17,12 +22,35 @@ it("offers equivalent phone bottom and desktop sidebar navigation with a focusab
   );
   const mobile = screen.getByRole("navigation", { name: "Mobile primary" });
   const desktop = screen.getByRole("navigation", { name: "Desktop primary" });
-  for (const name of ["Transactions", "Accounts", "Categories"]) {
+  const expected = [
+    ["Dashboard", "/dashboard"],
+    ["Transactions", "/transactions"],
+    ["Imports", "/imports"],
+    ["Accounts", "/accounts"],
+    ["Categories", "/categories"],
+    ["Rules", "/rules"],
+    ["Exports", "/exports"],
+    ["Profile", "/settings/profile"],
+  ] as const;
+  for (const [name, href] of expected) {
     expect(within(mobile).getByRole("link", { name })).toHaveAttribute(
       "href",
-      within(desktop).getByRole("link", { name }).getAttribute("href"),
+      href,
+    );
+    expect(within(desktop).getByRole("link", { name })).toHaveAttribute(
+      "href",
+      href,
     );
   }
+  expect(
+    within(mobile).getByRole("link", { name: "Transactions" }),
+  ).toHaveAttribute("aria-current", "page");
+  expect(
+    within(desktop).getByRole("link", { name: "Transactions" }),
+  ).toHaveAttribute("aria-current", "page");
+  expect(
+    within(desktop).getByRole("link", { name: "Dashboard" }),
+  ).not.toHaveAttribute("aria-current");
   expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute(
     "href",
     "#main-content",

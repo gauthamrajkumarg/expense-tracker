@@ -163,7 +163,10 @@ export async function installLedger(
     if (path === "/auth/session") return json({ authenticated });
     if (path === "/auth/login") {
       authenticated = true;
-      return route.fulfill({ status: 302, headers: { location: "/" } });
+      return route.fulfill({
+        status: 302,
+        headers: { location: url.searchParams.get("returnTo") ?? "/" },
+      });
     }
     if (!path.startsWith("/api/")) return route.continue();
     if (method === "GET") reads.push(url.pathname + url.search);
@@ -471,13 +474,25 @@ export async function installLedger(
   });
   return { writes, reads, unexpected };
 }
-export async function openLedger(page: Page) {
-  await page.goto("/");
+export async function openLedger(page: Page, path = "/transactions") {
+  await page.goto(path);
+  if (path === "/transactions") {
+    await expect(
+      page.getByRole("button", { name: "Add transaction", exact: true }),
+    ).toBeEnabled();
+    await expect(
+      page.getByText(longNote).filter({ visible: true }),
+    ).toBeVisible();
+    return;
+  }
+  const heading =
+    path === "/settings/profile"
+      ? "Profile"
+      : path
+          .slice(path.lastIndexOf("/") + 1)
+          .replace(/^./, (value) => value.toUpperCase());
   await expect(
-    page.getByRole("button", { name: "Add transaction", exact: true }),
-  ).toBeEnabled();
-  await expect(
-    page.getByText(longNote).filter({ visible: true }),
+    page.getByRole("heading", { level: 1, name: heading }),
   ).toBeVisible();
 }
 export async function noOverflow(page: Page) {
