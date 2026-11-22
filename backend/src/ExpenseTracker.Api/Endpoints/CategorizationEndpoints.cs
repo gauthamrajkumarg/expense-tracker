@@ -28,7 +28,8 @@ public static class CategorizationEndpoints
             CancellationToken ct) => LedgerEndpointResults.ExecuteAsync(async () =>
             {
                 var result = await service.ApplyAsync(user.RequireIdentity(), ruleId, ct);
-                return Results.Ok(new CategorizationApplyResponse(result.RuleId, result.MatchedCount, result.AppliedCount));
+                return Results.Ok(new CategorizationApplyResponse(result.RuleId, result.MatchedCount, result.AppliedCount,
+                    result.ProtectedCount, result.ShadowedCount, result.CorrectionCount));
             })).WithLedgerContract<CategorizationApplyResponse>("ApplyCategorizationRule");
         rules.MapPatch("/{ruleId:guid}", (Guid ruleId, UpdateCategorizationRuleRequest request,
             ICurrentUser user, CategorizationService service, CancellationToken ct) =>

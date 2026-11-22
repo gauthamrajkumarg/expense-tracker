@@ -9,6 +9,7 @@ using ExpenseTracker.Domain.Imports;
 using ExpenseTracker.Domain.Accounts;
 using ExpenseTracker.Domain.Categories;
 using ExpenseTracker.Domain.Money;
+using ExpenseTracker.Domain.Transactions;
 using ExpenseTracker.Testing;
 using Xunit;
 
@@ -64,7 +65,36 @@ public sealed class ImportPreparationTests
         var row = Assert.Single(frozen.Rows);
         Assert.True(row.CorrectionApplied); Assert.NotEqual(Guid.Empty, row.OperationId);
         Assert.Equal("12", row.Command.Amount); Assert.Equal("wrong", row.Original.Date);
+        Assert.Equal(TransactionAssignmentSource.Import, row.Command.AssignmentSource);
         Assert.False(f.Store.Uploads.ContainsKey(draft.Id));
+    }
+    [Fact]
+    public async Task Only_an_uncorrected_system_fallback_is_marked_uncategorized()
+    {
+        var f = await Fixture.Create();
+        var otherIncome = SystemCategories.All.Single(x => x.Name == "Other income");
+        var otherExpense = SystemCategories.All.Single(x => x.Name == "Other expense");
+        var draft = await f.Service.CreateUploadAsync(Owner, f.Upload(), default);
+        var mapping = f.Mapping(1) with { IncomeCategoryId = otherIncome.Id, ExpenseCategoryId = otherExpense.Id };
+        await f.Service.PreviewAsync(Owner, draft.Id, mapping, default);
+
+        var fallback = Assert.Single((await f.Service.FreezeAsync(Owner, draft.Id, 2, default)).Rows);
+
+        Assert.Equal(TransactionAssignmentSource.Uncategorized, fallback.Command.AssignmentSource);
+
+        var selected = Category.Create(OwnerKey.Create(Owner.Issuer, Owner.Subject), "Travel", "expense", f.Clock.Now);
+        await f.Categories.CreateAsync(Owner, selected, default);
+        var mappedDraft = await f.Service.CreateUploadAsync(Owner,
+            f.Upload("date,amount,category\n2026-10-01,-12,Travel\n"), default);
+        var mapped = f.Mapping(1) with
+        {
+            Mapping = f.Mapping(1).Mapping with { CategoryColumn = 2 },
+            IncomeCategoryId = otherIncome.Id,
+            ExpenseCategoryId = otherExpense.Id
+        };
+        await f.Service.PreviewAsync(Owner, mappedDraft.Id, mapped, default);
+        var resolved = Assert.Single((await f.Service.FreezeAsync(Owner, mappedDraft.Id, 2, default)).Rows);
+        Assert.Equal(TransactionAssignmentSource.Import, resolved.Command.AssignmentSource);
     }
     [Fact]
     public async Task Expired_drafts_and_exact_case_foreign_owners_cannot_read_payload()

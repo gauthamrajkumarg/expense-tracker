@@ -30,11 +30,14 @@ public sealed record CategorizationRuleResponse(Guid Id, string Name, string Mat
 public sealed record CategorizationPreviewItemResponse(Guid TransactionId, DateOnly OccurredOn, string? Merchant,
     string? Description, Guid CurrentCategoryId, long Version, string CategoryAssignmentSource);
 public sealed record CategorizationPreviewResponse(CategorizationRuleResponse Rule, int TotalMatches,
-    IReadOnlyList<CategorizationPreviewItemResponse> Sample)
+    IReadOnlyList<CategorizationPreviewItemResponse> Sample, int WinningMatches,
+    int ShadowedMatches, int ProtectedMatches)
 {
     public static CategorizationPreviewResponse FromApplication(CategorizationPreview preview) => new(
         CategorizationRuleResponse.FromDomain(preview.Rule), preview.TotalMatches,
         preview.Sample.Select(x => new CategorizationPreviewItemResponse(x.TransactionId, x.OccurredOn, x.Merchant,
-            x.Description, x.CurrentCategoryId, x.Version, x.CategoryAssignmentSource)).ToArray());
+            x.Description, x.CurrentCategoryId, x.Version, x.CategoryAssignmentSource)).ToArray(),
+        preview.WinningMatches, preview.ShadowedMatches, preview.ProtectedMatches);
 }
-public sealed record CategorizationApplyResponse(Guid RuleId, int MatchedCount, int AppliedCount);
+public sealed record CategorizationApplyResponse(Guid RuleId, int MatchedCount, int AppliedCount,
+    int ProtectedCount, int ShadowedCount, int CorrectionCount);

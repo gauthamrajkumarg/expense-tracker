@@ -74,10 +74,11 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
                 var issues = row.Issues.ToList();
                 var type = row.Financial?.TransactionType ?? "expense";
                 Guid? categoryId = type == "income" ? command.IncomeCategoryId : command.ExpenseCategoryId;
+                var categoryWasResolved = false;
                 if (command.Mapping.CategoryColumn.HasValue)
                 {
                     var matching = available.Where(x => !x.IsArchived && x.Type == type && string.Equals(x.Name, row.Original.Category, StringComparison.Ordinal)).ToArray();
-                    if (matching.Length == 1) categoryId = matching[0].Id;
+                    if (matching.Length == 1) { categoryId = matching[0].Id; categoryWasResolved = true; }
                     else if (!command.AcknowledgeDefaultCategory) { categoryId = null; issues.Add(new("category_unresolved", "category")); }
                 }
                 if (row.Original.ExternalId?.Length > 200 || row.Original.ExternalId?.Any(char.IsControl) == true) issues.Add(new("external_id_invalid", "externalId"));
@@ -85,7 +86,7 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
                     ImportDuplicateDecision.Unreviewed, new(0, []));
                 rows.Add(new(preview, categoryId, row.Original.Note, Guid.Empty,
                     ImportIdentityV1.SourceIdentity(draft.View.SourceId, row.Original.ExternalId, draft.StatementDigest, row.RowNumber),
-                    row.Financial is null ? null : ImportIdentityV1.FinancialFingerprint(row.Financial)));
+                    row.Financial is null ? null : ImportIdentityV1.FinancialFingerprint(row.Financial), categoryWasResolved));
             }
             rows = await Baselines(owner, draft, rows, token);
             var updated = Advance(draft, rows) with { Mapping = command };
@@ -239,7 +240,10 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
                 var operationId = row.OperationId == Guid.Empty ? Guid.NewGuid() : row.OperationId;
                 var command = new CreateTransactionCommand(operationId, draft.View.AccountId, row.CategoryId ?? Guid.Empty,
                     financial?.TransactionType ?? "expense", financial?.Amount.ToString("0.############################", CultureInfo.InvariantCulture) ?? "0",
-                    financial?.OccurredOn ?? default, row.Note, financial?.Currency ?? account.Currency.Value, financial?.Merchant);
+                    financial?.OccurredOn ?? default, row.Note, financial?.Currency ?? account.Currency.Value, financial?.Merchant,
+                    !row.CategoryWasResolved && !p.CorrectionApplied && IsSystemFallback(row.CategoryId, financial?.TransactionType)
+                        ? Domain.Transactions.TransactionAssignmentSource.Uncategorized
+                        : Domain.Transactions.TransactionAssignmentSource.Import);
                 var frozenRow = new ImportPreparedRow(p.RowNumber, operationId, row.SourceIdentityKey, row.FinancialFingerprint ?? "",
                     p.CandidateBaseline, command, p.Original, p.CorrectionApplied, p.Excluded, p.DuplicateDecision);
                 prepared.Add(frozenRow); rows[i] = row with { OperationId = operationId };
@@ -250,6 +254,10 @@ public sealed class ImportPreparationService(IImportPreparationRepository reposi
             await Persist(owner, updated, rows, expectedVersion, true, token);
             return new FrozenImportDraft(draftId, draft.View.SourceId, draft.View.AccountId, updated.View.Version, approved, fingerprint);
         }, ct);
+
+    private static bool IsSystemFallback(Guid? categoryId, string? type) => categoryId == (type == "income"
+        ? Guid.Parse("00000000-0000-0000-0000-000000000003")
+        : Guid.Parse("00000000-0000-0000-0000-000000000004"));
 
     private async Task<ImportDraftData> Load(UserIdentity owner, Guid id, CancellationToken ct)
     {

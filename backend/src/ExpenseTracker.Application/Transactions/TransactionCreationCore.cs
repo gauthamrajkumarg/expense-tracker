@@ -31,7 +31,8 @@ public sealed class TransactionCreationCore(ITransactionRepository repository, I
             command.OccurredOn,
             command.Note,
             command.Currency,
-            command.Merchant
+            command.Merchant,
+            command.AssignmentSource
         })));
     }
     public async Task<FinancialTransaction> CreateAsync(UserIdentity owner, CreateTransactionCommand command, CancellationToken ct)
@@ -42,7 +43,8 @@ public sealed class TransactionCreationCore(ITransactionRepository repository, I
         var (account, category) = await References(owner, command.AccountId, command.CategoryId, command.Currency, ct);
         var transaction = FinancialTransaction.Create(OwnerKey.Create(owner.Issuer, owner.Subject), account, category,
             command.TransactionType, MoneyAmount.Create(DecimalAmount.Parse(command.Amount, "amount")), command.OccurredOn, command.Note,
-            DateTimeOffset.FromUnixTimeMilliseconds(timeProvider.GetUtcNow().ToUnixTimeMilliseconds()), command.Merchant);
+            DateTimeOffset.FromUnixTimeMilliseconds(timeProvider.GetUtcNow().ToUnixTimeMilliseconds()), command.Merchant,
+            command.AssignmentSource);
         await repository.CreateAsync(owner, transaction, ct);
         await repository.SaveCreateReceiptAsync(owner, command.OperationId, new(fingerprint, transaction), ct);
         return transaction;
