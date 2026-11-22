@@ -73,6 +73,32 @@ public static class TransactionEndpoints
                 return Results.Ok(await Response(owner, transaction, queries, cancellationToken));
             }))
             .WithLedgerContract<TransactionResponse>("UpdateTransaction");
+        group.MapPatch("/{transactionId:guid}/classification", (Guid transactionId,
+            UpdateClassificationRequest request, ICurrentUser currentUser, ClassificationService service,
+            TransactionQueries queries, CancellationToken cancellationToken) => LedgerEndpointResults.ExecuteAsync(async () =>
+            {
+                var owner = currentUser.RequireIdentity();
+                var transaction = await service.UpdateAsync(owner, transactionId, request.ToCommand(), cancellationToken);
+                return Results.Ok(await Response(owner, transaction, queries, cancellationToken));
+            }))
+            .WithLedgerContract<TransactionResponse>("UpdateTransactionClassification");
+        group.MapGet("/{transactionId:guid}/corrections", (Guid transactionId, ICurrentUser currentUser,
+            ClassificationService service, CancellationToken cancellationToken, string? cursor = null, int limit = 50) =>
+            LedgerEndpointResults.ExecuteAsync(async () => Results.Ok(ClassificationCorrectionPageResponse.FromApplication(
+                await service.ListCorrectionsAsync(currentUser.RequireIdentity(), transactionId, cursor, limit,
+                    cancellationToken)))))
+            .WithLedgerContract<ClassificationCorrectionPageResponse>("ListTransactionClassificationCorrections");
+        group.MapPost("/{transactionId:guid}/corrections/{correctionId:guid}/reverse", (Guid transactionId,
+            Guid correctionId, ReverseClassificationCorrectionRequest request, ICurrentUser currentUser,
+            ClassificationService service, TransactionQueries queries, CancellationToken cancellationToken) =>
+            LedgerEndpointResults.ExecuteAsync(async () =>
+            {
+                var owner = currentUser.RequireIdentity();
+                var transaction = await service.ReverseAsync(owner, transactionId, correctionId, request.Version,
+                    request.Note, cancellationToken);
+                return Results.Ok(await Response(owner, transaction, queries, cancellationToken));
+            }))
+            .WithLedgerContract<TransactionResponse>("ReverseTransactionClassificationCorrection");
         group.MapPost("/normalizations/recalculate", (RecalculateTransactionNormalizationsRequest request,
             ICurrentUser currentUser, TransactionNormalizationService normalization, CancellationToken cancellationToken) =>
             LedgerEndpointResults.ExecuteAsync(async () => Results.Ok(RecalculateTransactionNormalizationsResponse.FromPage(

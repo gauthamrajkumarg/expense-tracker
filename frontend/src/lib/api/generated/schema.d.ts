@@ -212,6 +212,54 @@ export interface paths {
     patch: operations["UpdateTransaction"];
     trace?: never;
   };
+  "/api/transactions/{transactionId}/classification": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["UpdateTransactionClassification"];
+    trace?: never;
+  };
+  "/api/transactions/{transactionId}/corrections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["ListTransactionClassificationCorrections"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/transactions/{transactionId}/corrections/{correctionId}/reverse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["ReverseTransactionClassificationCorrection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/transactions/normalizations/recalculate": {
     parameters: {
       query?: never;
@@ -525,6 +573,12 @@ export interface components {
       matchedCount: number | string;
       /** Format: int32 */
       appliedCount: number | string;
+      /** Format: int32 */
+      protectedCount: number | string;
+      /** Format: int32 */
+      shadowedCount: number | string;
+      /** Format: int32 */
+      correctionCount: number | string;
     };
     CategorizationPreviewItemResponse: {
       /** Format: uuid */
@@ -544,6 +598,12 @@ export interface components {
       /** Format: int32 */
       totalMatches: number | string;
       sample: components["schemas"]["CategorizationPreviewItemResponse"][];
+      /** Format: int32 */
+      winningMatches: number | string;
+      /** Format: int32 */
+      shadowedMatches: number | string;
+      /** Format: int32 */
+      protectedMatches: number | string;
     };
     CategorizationRuleDraftRequest: {
       name: string;
@@ -589,6 +649,38 @@ export interface components {
       updatedAt: string;
       /** Format: int64 */
       version: number | string;
+    };
+    ClassificationCorrectionPageResponse: {
+      items: components["schemas"]["ClassificationCorrectionResponse"][];
+      nextCursor: null | string;
+    };
+    ClassificationCorrectionResponse: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      previousCategoryId: string;
+      /** Format: uuid */
+      newCategoryId: string;
+      previousIsTaxDeductible: boolean;
+      newIsTaxDeductible: boolean;
+      previousIsReimbursable: boolean;
+      newIsReimbursable: boolean;
+      previousAssignmentSource: string;
+      newAssignmentSource: string;
+      /** Format: uuid */
+      previousAppliedRuleId: null | string;
+      /** Format: uuid */
+      newAppliedRuleId: null | string;
+      reasonCode: string;
+      note: null | string;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: int64 */
+      previousVersion: number | string;
+      /** Format: int64 */
+      newVersion: number | string;
+      /** Format: uuid */
+      reversesCorrectionId: null | string;
     };
     CreateCategoryRequest: {
       name: string;
@@ -972,6 +1064,11 @@ export interface components {
       nextCursor: null | string;
       targetCurrency: string;
     };
+    ReverseClassificationCorrectionRequest: {
+      /** Format: int64 */
+      version: number | string;
+      note?: null | string;
+    };
     RunwayInsight: {
       liquidBalance: string;
       monthlyExpense: null | string;
@@ -1050,6 +1147,13 @@ export interface components {
       merchant: null | string;
       normalization:
         null | components["schemas"]["TransactionNormalizationResponse"];
+      isTaxDeductible: boolean;
+      isReimbursable: boolean;
+      categoryAssignmentSource: string;
+      /** Format: uuid */
+      appliedRuleId: null | string;
+      /** Format: int32 */
+      correctionCount: number | string;
     };
     UpdateCategorizationRuleRequest: {
       name: string;
@@ -1070,6 +1174,15 @@ export interface components {
       version: number | string;
       icon?: null | string;
       colorToken?: null | string;
+    };
+    UpdateClassificationRequest: {
+      /** Format: uuid */
+      categoryId: string;
+      isTaxDeductible: boolean;
+      isReimbursable: boolean;
+      /** Format: int64 */
+      version: number | string;
+      note?: null | string;
     };
     UpdateFinancialAccountRequest: {
       name: string;
@@ -2322,6 +2435,192 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["UpdateTransactionRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransactionResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  UpdateTransactionClassification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transactionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateClassificationRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransactionResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  ListTransactionClassificationCorrections: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number | string;
+      };
+      header?: never;
+      path: {
+        transactionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ClassificationCorrectionPageResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  ReverseTransactionClassificationCorrection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transactionId: string;
+        correctionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReverseClassificationCorrectionRequest"];
       };
     };
     responses: {
