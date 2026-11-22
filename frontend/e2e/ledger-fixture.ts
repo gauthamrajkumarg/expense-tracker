@@ -47,6 +47,11 @@ const transaction: Schemas["TransactionResponse"] = {
   createdAt: stamp,
   updatedAt: stamp,
   version: 1,
+  isTaxDeductible: false,
+  isReimbursable: false,
+  categoryAssignmentSource: "manual",
+  appliedRuleId: null,
+  correctionCount: 0,
 };
 const historicalSnapshot: Schemas["TransactionNormalizationResponse"] = {
   id: "50000000-0000-4000-8000-000000000001",
@@ -128,6 +133,7 @@ export async function installLedger(
         ]
       : [{ ...transaction }];
   let rules: Schemas["CategorizationRuleResponse"][] = [];
+  let corrections: Schemas["ClassificationCorrectionResponse"][] = [];
   let monthlyBudget: Schemas["MonthlyBudgetResponse"] | null = null;
   let recalculationId: string | null = null;
   let firstPageAttempts = 0;
@@ -249,6 +255,9 @@ export async function installLedger(
           version: 1,
         },
         totalMatches: 1,
+        winningMatches: 0,
+        shadowedMatches: 0,
+        protectedMatches: 1,
         sample: [
           {
             transactionId,
@@ -284,6 +293,9 @@ export async function installLedger(
         ruleId,
         matchedCount: 1,
         appliedCount: 0,
+        protectedCount: 1,
+        shadowedCount: 0,
+        correctionCount: 0,
       } satisfies Schemas["CategorizationApplyResponse"]);
     if (path === `/api/accounts/${accountId}` && method === "PATCH") {
       currentAccount = {
@@ -457,6 +469,86 @@ export async function installLedger(
       };
       rows = [saved, ...rows];
       return json(saved, 201);
+    }
+    if (
+      path === `/api/transactions/${transactionId}/corrections` &&
+      method === "GET"
+    )
+      return json({
+        items: corrections,
+        nextCursor: null,
+      } satisfies Schemas["ClassificationCorrectionPageResponse"]);
+    if (
+      path === `/api/transactions/${transactionId}/classification` &&
+      method === "PATCH"
+    ) {
+      const body =
+        request.postDataJSON() as Schemas["UpdateClassificationRequest"];
+      const current = rows.find((row) => row.id === transactionId)!;
+      const nextVersion = Number(current.version) + 1;
+      const correction: Schemas["ClassificationCorrectionResponse"] = {
+        id: "80000000-0000-4000-8000-000000000001",
+        previousCategoryId: current.categoryId,
+        newCategoryId: body.categoryId,
+        previousIsTaxDeductible: current.isTaxDeductible,
+        newIsTaxDeductible: body.isTaxDeductible,
+        previousIsReimbursable: current.isReimbursable,
+        newIsReimbursable: body.isReimbursable,
+        previousAssignmentSource: current.categoryAssignmentSource,
+        newAssignmentSource: "manual",
+        previousAppliedRuleId: current.appliedRuleId,
+        newAppliedRuleId: null,
+        reasonCode: "user_correction",
+        note: body.note ?? null,
+        createdAt: stamp,
+        previousVersion: current.version,
+        newVersion: nextVersion,
+        reversesCorrectionId: null,
+      };
+      corrections = [correction, ...corrections];
+      const saved = {
+        ...current,
+        ...body,
+        version: nextVersion,
+        categoryAssignmentSource: "manual",
+        appliedRuleId: null,
+        correctionCount: corrections.length,
+      };
+      rows = rows.map((row) => (row.id === transactionId ? saved : row));
+      return json(saved);
+    }
+    if (
+      path ===
+        `/api/transactions/${transactionId}/corrections/80000000-0000-4000-8000-000000000001/reverse` &&
+      method === "POST"
+    ) {
+      const current = rows.find((row) => row.id === transactionId)!;
+      const source = corrections.find((item) => !item.reversesCorrectionId)!;
+      const reversal: Schemas["ClassificationCorrectionResponse"] = {
+        ...source,
+        id: "80000000-0000-4000-8000-000000000002",
+        previousCategoryId: current.categoryId,
+        newCategoryId: source.previousCategoryId,
+        previousIsTaxDeductible: current.isTaxDeductible,
+        newIsTaxDeductible: source.previousIsTaxDeductible,
+        previousIsReimbursable: current.isReimbursable,
+        newIsReimbursable: source.previousIsReimbursable,
+        reasonCode: "correction_reversed",
+        previousVersion: current.version,
+        newVersion: Number(current.version) + 1,
+        reversesCorrectionId: source.id,
+      };
+      corrections = [reversal, ...corrections];
+      const saved = {
+        ...current,
+        categoryId: source.previousCategoryId,
+        isTaxDeductible: source.previousIsTaxDeductible,
+        isReimbursable: source.previousIsReimbursable,
+        version: Number(current.version) + 1,
+        correctionCount: corrections.length,
+      };
+      rows = rows.map((row) => (row.id === transactionId ? saved : row));
+      return json(saved);
     }
     if (path === `/api/transactions/${transactionId}` && method === "PATCH") {
       const body =

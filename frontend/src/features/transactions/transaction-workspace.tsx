@@ -18,6 +18,8 @@ import { TransactionList } from "./transaction-list";
 import { RecalculationPanel } from "./recalculation-panel";
 import { QuickEntry } from "./quick-entry";
 import { LedgerSummaries } from "./ledger-summaries";
+import { ClassificationEditor } from "./classification-editor";
+import { CorrectionHistory } from "./correction-history";
 import type { NewTransaction, Transaction, TransactionPage } from "./types";
 export function TransactionWorkspace({
   revision = 0,
@@ -51,6 +53,7 @@ export function TransactionWorkspace({
     error: LedgerError;
   } | null>(null);
   const [deleting, setDeleting] = useState<Transaction | null>(null);
+  const [classifying, setClassifying] = useState<Transaction | null>(null);
   const [deleteError, setDeleteError] = useState<LedgerError | null>(null);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
@@ -159,6 +162,24 @@ export function TransactionWorkspace({
   function refresh(message: string) {
     setNotice(message);
     setAttempt((count) => count + 1);
+    onLedgerChanged?.();
+  }
+  function classificationChanged(saved: Transaction, message: string) {
+    setClassifying(saved);
+    setNotice(message);
+    setResult((current) =>
+      current?.page
+        ? {
+            ...current,
+            page: {
+              ...current.page,
+              items: current.page.items.map((item) =>
+                item.id === saved.id ? saved : item,
+              ),
+            },
+          }
+        : current,
+    );
     onLedgerChanged?.();
   }
   async function retryCreate(draft: NewTransaction) {
@@ -467,6 +488,11 @@ export function TransactionWorkspace({
             homeCurrency={homeCurrency}
             {...references}
             onEdit={openEditor}
+            onClassify={(transaction, button) => {
+              trigger.current = button;
+              setNotice("");
+              setClassifying(transaction);
+            }}
             onDelete={(transaction, button) => {
               trigger.current = button;
               setDeleteError(null);
@@ -529,6 +555,32 @@ export function TransactionWorkspace({
               refresh("Transaction saved.");
             }}
           />
+        )}
+      </Sheet>
+      <Sheet
+        open={classifying !== null}
+        onOpenChange={(open) => {
+          if (!open) setClassifying(null);
+        }}
+        title="Classify transaction"
+        description="Choose a category and personal organization tags, then review the correction history."
+        returnFocus={trigger}
+        fallbackFocus={add}
+        dismissible={!pending}
+      >
+        {classifying && references && (
+          <div className="min-w-0 space-y-8">
+            <ClassificationEditor
+              transaction={classifying}
+              categories={references.categories}
+              onSaved={classificationChanged}
+            />
+            <CorrectionHistory
+              transaction={classifying}
+              categories={references.categories}
+              onReversed={classificationChanged}
+            />
+          </div>
         )}
       </Sheet>
       <Dialog

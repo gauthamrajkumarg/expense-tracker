@@ -15,6 +15,11 @@ export const transaction: components["schemas"]["TransactionResponse"] = {
   createdAt: "2026-10-11T00:00:00Z",
   updatedAt: "2026-10-11T00:00:00Z",
   version: 1,
+  isTaxDeductible: false,
+  isReimbursable: false,
+  categoryAssignmentSource: "manual",
+  appliedRuleId: null,
+  correctionCount: 0,
 };
 export const salary = {
   ...category,

@@ -143,3 +143,45 @@ it("sends a bounded recalculation page through the shared client with its exact 
     limit: 50,
   });
 });
+
+it("uses generated classification update, history, and reversal routes", async () => {
+  const requests: Request[] = [];
+  installLedgerApi(async (request) => {
+    requests.push(request);
+    if (request.method === "GET")
+      return Response.json({ items: [], nextCursor: null });
+    return Response.json(transaction);
+  });
+
+  await transactionApi.updateClassification(transaction.id, {
+    categoryId: "category-2",
+    isTaxDeductible: true,
+    isReimbursable: false,
+    version: transaction.version,
+    note: "Personal tax tag",
+  });
+  await transactionApi.listCorrections(transaction.id, "incoming", 20);
+  await transactionApi.reverseCorrection(
+    transaction.id,
+    "correction-1",
+    transaction.version,
+    "Undo",
+  );
+
+  expect(new URL(requests[0].url).pathname).toBe(
+    `/api/transactions/${transaction.id}/classification`,
+  );
+  expect(await requests[0].json()).toMatchObject({
+    isTaxDeductible: true,
+    note: "Personal tax tag",
+  });
+  expect(new URL(requests[1].url).searchParams.get("cursor")).toBe("incoming");
+  expect(new URL(requests[1].url).searchParams.get("limit")).toBe("20");
+  expect(new URL(requests[2].url).pathname).toContain(
+    "/corrections/correction-1/reverse",
+  );
+  expect(await requests[2].json()).toEqual({
+    version: transaction.version,
+    note: "Undo",
+  });
+});

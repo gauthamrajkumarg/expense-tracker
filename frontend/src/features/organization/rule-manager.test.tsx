@@ -32,6 +32,9 @@ it("previews, saves, explicitly applies, edits, and disables a rule", async () =
       return Response.json({
         rule,
         totalMatches: 2,
+        winningMatches: 1,
+        shadowedMatches: 0,
+        protectedMatches: 1,
         sample: [
           {
             transactionId: "tx-1",
@@ -49,6 +52,9 @@ it("previews, saves, explicitly applies, edits, and disables a rule", async () =
         ruleId: "rule-1",
         matchedCount: 2,
         appliedCount: 1,
+        protectedCount: 1,
+        shadowedCount: 0,
+        correctionCount: 1,
       });
     return Response.json(rule, {
       status: request.method === "POST" ? 201 : 200,
@@ -72,13 +78,11 @@ it("previews, saves, explicitly applies, edits, and disables a rule", async () =
     await screen.findByText("2 matching transactions"),
   ).toBeInTheDocument();
   expect(screen.getByText(/Moon Cafe/)).toBeInTheDocument();
-  expect(
-    screen.getByText(/manual categories are protected/i),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/1 winning.*1 protected/i)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Save rule" }));
   await userEvent.click(screen.getByRole("button", { name: "Apply rule" }));
   expect(await screen.findByRole("status")).toHaveTextContent(
-    "1 transaction updated",
+    "1 updated · 1 protected · 0 shadowed",
   );
   await userEvent.click(screen.getByRole("button", { name: "Edit Coffee" }));
   await userEvent.click(screen.getByRole("button", { name: "Disable Coffee" }));

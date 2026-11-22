@@ -198,7 +198,7 @@ export function RuleManager({
           void run(async () => {
             const result = await applyRule(saved.id);
             setNotice(
-              `${result.appliedCount} ${Number(result.appliedCount) === 1 ? "transaction" : "transactions"} updated.`,
+              `${result.appliedCount} updated · ${result.protectedCount} protected · ${result.shadowedCount} shadowed.`,
             );
             onApplied?.();
           })
