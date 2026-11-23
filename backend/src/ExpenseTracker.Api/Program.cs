@@ -46,6 +46,7 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/profile")
     || context.Request.Path.StartsWithSegments("/api/categories")
     || context.Request.Path.StartsWithSegments("/api/transactions")
     || context.Request.Path.StartsWithSegments("/api/categorization-rules")
+    || context.Request.Path.StartsWithSegments("/api/recurring-candidates")
     || context.Request.Path.StartsWithSegments("/api/budgets")
     || context.Request.Path.StartsWithSegments("/api/insights")
     || context.Request.Path.StartsWithSegments("/api/export"), profile =>
@@ -77,6 +78,7 @@ app.MapTransactionEndpoints();
 app.MapTransactionInterpretEndpoints();
 app.MapImportEndpoints();
 app.MapCategorizationEndpoints();
+app.MapRecurringEndpoints();
 app.MapInsightEndpoints();
 app.MapExportEndpoints();
 app.MapGet("/api/status", () => TypedResults.Ok(new ApiStatusResponse("ExpenseTracker.Api", "running")))

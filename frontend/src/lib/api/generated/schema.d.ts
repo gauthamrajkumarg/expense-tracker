@@ -532,6 +532,38 @@ export interface paths {
     patch: operations["UpdateCategorizationRule"];
     trace?: never;
   };
+  "/api/recurring-candidates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["ListRecurringCandidates"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/recurring-candidates/{fingerprint}/decision": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["PutRecurringDecision"];
+    post?: never;
+    delete: operations["ResetRecurringDecision"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/budgets/{month}": {
     parameters: {
       query?: never;
@@ -1040,6 +1072,13 @@ export interface components {
       /** Format: int64 */
       version: null | number | string;
     };
+    PutRecurringDecisionRequest: {
+      state: string;
+      displayName?: null | string;
+      correctedCadence?: null | string;
+      /** Format: int64 */
+      expectedVersion?: null | number | string;
+    };
     RecalculateTransactionNormalizationsRequest: {
       /** Format: uuid */
       operationId: string;
@@ -1063,6 +1102,56 @@ export interface components {
       failed: number | string;
       nextCursor: null | string;
       targetCurrency: string;
+    };
+    RecurringCandidateResponse: {
+      fingerprint: string;
+      displayName: string;
+      normalizedMerchant: string;
+      currency: string;
+      cadence: string;
+      /** Format: int32 */
+      occurrenceCount: number | string;
+      /** Format: int32 */
+      gapCount: number | string;
+      /** Format: int32 */
+      matchingGapCount: number | string;
+      /** Format: date */
+      lastOccurrence: string;
+      /** Format: date */
+      nextExpectedDate: string;
+      medianAmount: string;
+      minimumAmount: string;
+      maximumAmount: string;
+      isVariableAmount: boolean;
+      confidenceExplanation: string;
+      evidence: components["schemas"]["RecurringEvidenceResponse"][];
+      decisionState: string;
+      /** Format: int64 */
+      decisionVersion: null | number | string;
+    };
+    RecurringDecisionResponse: {
+      fingerprint: string;
+      state: string;
+      displayName: null | string;
+      correctedCadence: null | string;
+      isActive: boolean;
+      /** Format: int64 */
+      version: number | string;
+      /** Format: int32 */
+      eventCount: number | string;
+    };
+    RecurringEvidenceResponse: {
+      /** Format: uuid */
+      transactionId: string;
+      /** Format: date */
+      occurredOn: string;
+      amount: string;
+      currency: string;
+    };
+    RecurringOverviewResponse: {
+      confirmed: components["schemas"]["RecurringCandidateResponse"][];
+      likely: components["schemas"]["RecurringCandidateResponse"][];
+      dismissed: components["schemas"]["RecurringCandidateResponse"][];
     };
     ReverseClassificationCorrectionRequest: {
       /** Format: int64 */
@@ -4793,6 +4882,186 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CategorizationRuleResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  ListRecurringCandidates: {
+    parameters: {
+      query?: {
+        includeDismissed?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecurringOverviewResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  PutRecurringDecision: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        fingerprint: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PutRecurringDecisionRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecurringDecisionResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  ResetRecurringDecision: {
+    parameters: {
+      query: {
+        version: number | string;
+      };
+      header?: never;
+      path: {
+        fingerprint: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecurringDecisionResponse"];
         };
       };
       /** @description Bad Request */

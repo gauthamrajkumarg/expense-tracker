@@ -2,6 +2,7 @@ using ExpenseTracker.Application.Categories;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using ExpenseTracker.Infrastructure.Persistence.Organization;
+using ExpenseTracker.Infrastructure.Persistence.Recurring;
 
 namespace ExpenseTracker.Infrastructure.Persistence.Ledger;
 
@@ -26,6 +27,8 @@ public sealed class LedgerIndexes(IMongoDatabase database)
             await database.GetCollection<TransactionDocument>("transactions").Indexes.CreateManyAsync(TransactionIndexes(), cancellationToken);
             await database.GetCollection<CategorizationRuleDocument>("categorizationRules").Indexes
                 .CreateOneAsync(CategorizationRuleIndex(), cancellationToken: cancellationToken);
+            await database.GetCollection<RecurringDecisionDocument>("recurringDecisions").Indexes
+                .CreateOneAsync(RecurringDecisionIndex(), cancellationToken: cancellationToken);
             await database.GetCollection<TransactionCreateReceiptDocument>("transactionCreateReceipts").Indexes.CreateOneAsync(ReceiptIndex(), cancellationToken: cancellationToken);
             await database.GetCollection<ExchangeRateCacheDocument>("exchangeRateCache").Indexes.CreateOneAsync(ExchangeRateIndex(), cancellationToken: cancellationToken);
             await database.GetCollection<TransactionNormalizationDocument>("transactionNormalizations").Indexes.CreateManyAsync(NormalizationIndexes(), cancellationToken);
@@ -137,4 +140,9 @@ public sealed class LedgerIndexes(IMongoDatabase database)
         Builders<CategorizationRuleDocument>.IndexKeys.Ascending("owner.issuer").Ascending("owner.subject")
             .Ascending(x => x.Priority).Ascending(x => x.Name),
         new CreateIndexOptions { Name = "categorization_rule_owner_priority_name", Unique = true, Collation = Collation.Simple });
+
+    internal static CreateIndexModel<RecurringDecisionDocument> RecurringDecisionIndex() => new(
+        Builders<RecurringDecisionDocument>.IndexKeys.Ascending("owner.issuer").Ascending("owner.subject")
+            .Ascending(x => x.Fingerprint),
+        new CreateIndexOptions { Name = "recurring_decision_owner_fingerprint", Unique = true, Collation = Collation.Simple });
 }

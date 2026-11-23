@@ -7,3 +7,12 @@ public sealed record RecurringCandidate(string Fingerprint, string DisplayName, 
     DateOnly LastOccurrence, DateOnly NextExpectedDate, decimal MedianAmount, decimal MinimumAmount,
     decimal MaximumAmount, bool IsVariableAmount, string ConfidenceExplanation,
     IReadOnlyList<RecurringEvidence> Evidence);
+
+public sealed record PutRecurringDecisionCommand(string State, string? DisplayName,
+    string? CorrectedCadence, long? ExpectedVersion);
+
+public sealed record RecurringCandidateView(RecurringCandidate Candidate, string DisplayName, string Cadence,
+    string DecisionState, long? DecisionVersion);
+
+public sealed record RecurringOverview(IReadOnlyList<RecurringCandidateView> Confirmed,
+    IReadOnlyList<RecurringCandidateView> Likely, IReadOnlyList<RecurringCandidateView> Dismissed);

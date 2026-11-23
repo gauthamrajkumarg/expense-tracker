@@ -35,9 +35,16 @@ public sealed record RecurringDecision
     public long Version { get; }
     public IReadOnlyList<RecurringDecisionEvent> Events { get; }
 
+    public static void ValidateFingerprint(string fingerprint)
+    {
+        if (fingerprint is null || !FingerprintPattern.IsMatch(fingerprint))
+            throw new DomainValidationException("fingerprint", "The recurring fingerprint is invalid.");
+    }
+
     public static RecurringDecision Create(OwnerKey owner, string fingerprint, string state, string? displayName,
         string? correctedCadence, DateTimeOffset now)
     {
+        ValidateFingerprint(fingerprint);
         Validate(state, displayName, correctedCadence);
         var id = Guid.NewGuid();
         return new(id, owner, fingerprint, state, displayName, correctedCadence, true, now, now, 1,
@@ -72,4 +79,9 @@ public sealed record RecurringDecision
     }
 
     private static string? NormalizeName(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    public static RecurringDecision Rehydrate(Guid id, OwnerKey owner, string fingerprint, string state,
+        string? displayName, string? correctedCadence, bool isActive, DateTimeOffset createdAt,
+        DateTimeOffset updatedAt, long version, IReadOnlyList<RecurringDecisionEvent> events) =>
+        new(id, owner, fingerprint, state, displayName, correctedCadence, isActive, createdAt, updatedAt, version, events);
 }
