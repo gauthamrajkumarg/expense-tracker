@@ -62,7 +62,9 @@ public sealed class RecurringServiceTests
         await Assert.ThrowsAsync<LedgerNotFoundException>(() => service.PutDecisionAsync(Owner,
             "v1_" + new string('f', 64), new("confirmed", null, null, null), default));
         repo.Transactions = Enumerable.Repeat(Rows()[0], 5001).ToArray();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ListAsync(Owner, false, default));
+        await Assert.ThrowsAsync<RecurringCapacityExceededException>(() => service.ListAsync(Owner, false, default));
+        await Assert.ThrowsAsync<RecurringCapacityExceededException>(() => service.PutDecisionAsync(Owner,
+            "v1_" + new string('a', 64), new("confirmed", null, null, null), default));
     }
 
     private static FinancialTransaction[] Rows() =>

@@ -21,9 +21,10 @@ public sealed record RecurringCandidateResponse(string Fingerprint, string Displ
     public static RecurringCandidateResponse FromApplication(RecurringCandidateView view)
     {
         var value = view.Candidate;
+        var nextExpectedDate = RecurringCadence.Create(view.Cadence).Next(value.LastOccurrence);
         return new(value.Fingerprint, view.DisplayName, value.NormalizedMerchant, value.Currency, view.Cadence,
             value.OccurrenceCount, value.GapCount, value.MatchingGapCount, value.LastOccurrence,
-            value.NextExpectedDate, Text(value.MedianAmount), Text(value.MinimumAmount), Text(value.MaximumAmount),
+            nextExpectedDate, Text(value.MedianAmount), Text(value.MinimumAmount), Text(value.MaximumAmount),
             value.IsVariableAmount, value.ConfidenceExplanation,
             value.Evidence.Select(x => new RecurringEvidenceResponse(x.TransactionId, x.OccurredOn,
                 Text(x.Amount), x.Currency)).ToArray(), view.DecisionState, view.DecisionVersion);

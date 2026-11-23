@@ -45,6 +45,7 @@ public sealed class RecurringApiTests
         Assert.Equal(1, (await Json(createdDecision)).GetProperty("version").GetInt64());
         var reconciled = await owner.GetFromJsonAsync<JsonElement>("/api/recurring-candidates");
         Assert.Equal("Coffee membership", reconciled.GetProperty("confirmed")[0].GetProperty("displayName").GetString());
+        Assert.Equal("2026-06-01", reconciled.GetProperty("confirmed")[0].GetProperty("nextExpectedDate").GetString());
 
         using var missingVersion = await owner.PutAsJsonAsync($"/api/recurring-candidates/{fingerprint}/decision", new { state = "dismissed" });
         Assert.Equal(HttpStatusCode.Conflict, missingVersion.StatusCode);

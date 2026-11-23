@@ -12,7 +12,7 @@ public sealed class RecurringService(IRecurringRepository repository, TimeProvid
     {
         var transactions = await repository.ListExpenseTransactionsAsync(owner, 5001, cancellationToken);
         if (transactions.Count > 5000)
-            throw new InvalidOperationException("Recurring analysis supports at most 5000 transactions.");
+            throw new RecurringCapacityExceededException();
         var candidates = RecurringDetector.Detect(transactions);
         var decisions = (await repository.ListDecisionsAsync(owner, cancellationToken))
             .Where(x => x.IsActive).ToDictionary(x => x.Fingerprint);
@@ -68,7 +68,7 @@ public sealed class RecurringService(IRecurringRepository repository, TimeProvid
     private async Task RequireCandidate(UserIdentity owner, string fingerprint, CancellationToken ct)
     {
         var transactions = await repository.ListExpenseTransactionsAsync(owner, 5001, ct);
-        if (transactions.Count > 5000) throw new InvalidOperationException("Recurring analysis supports at most 5000 transactions.");
+        if (transactions.Count > 5000) throw new RecurringCapacityExceededException();
         if (!RecurringDetector.Detect(transactions).Any(x => x.Fingerprint == fingerprint)) throw new LedgerNotFoundException();
     }
 

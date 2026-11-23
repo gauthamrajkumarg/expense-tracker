@@ -16,3 +16,6 @@ public sealed record RecurringCandidateView(RecurringCandidate Candidate, string
 
 public sealed record RecurringOverview(IReadOnlyList<RecurringCandidateView> Confirmed,
     IReadOnlyList<RecurringCandidateView> Likely, IReadOnlyList<RecurringCandidateView> Dismissed);
+
+public sealed class RecurringCapacityExceededException() :
+    Exception("Recurring analysis supports at most 5000 transactions.");
