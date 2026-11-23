@@ -22,8 +22,13 @@ public sealed class RecurringApiTests
         {
             using var created = await owner.PostAsJsonAsync("/api/transactions", new
             {
-                operationId = Guid.NewGuid(), accountId = account, categoryId = category,
-                transactionType = "expense", amount = "100", occurredOn = date, merchant = "Coffee Club"
+                operationId = Guid.NewGuid(),
+                accountId = account,
+                categoryId = category,
+                transactionType = "expense",
+                amount = "100",
+                occurredOn = date,
+                merchant = "Coffee Club"
             });
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         }

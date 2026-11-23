@@ -85,13 +85,22 @@ public sealed class ClassificationCorrectionDocument
 
     public static ClassificationCorrectionDocument FromDomain(ClassificationCorrection value) => new()
     {
-        Id = value.Id.ToString("D"), PreviousCategoryId = value.PreviousCategoryId.ToString("D"),
-        NewCategoryId = value.NewCategoryId.ToString("D"), PreviousIsTaxDeductible = value.PreviousIsTaxDeductible,
-        NewIsTaxDeductible = value.NewIsTaxDeductible, PreviousIsReimbursable = value.PreviousIsReimbursable,
-        NewIsReimbursable = value.NewIsReimbursable, PreviousAssignmentSource = value.PreviousAssignmentSource,
-        NewAssignmentSource = value.NewAssignmentSource, PreviousAppliedRuleId = value.PreviousAppliedRuleId?.ToString("D"),
-        NewAppliedRuleId = value.NewAppliedRuleId?.ToString("D"), ReasonCode = value.ReasonCode, Note = value.Note,
-        CreatedAt = value.CreatedAt.UtcDateTime, PreviousVersion = value.PreviousVersion, NewVersion = value.NewVersion,
+        Id = value.Id.ToString("D"),
+        PreviousCategoryId = value.PreviousCategoryId.ToString("D"),
+        NewCategoryId = value.NewCategoryId.ToString("D"),
+        PreviousIsTaxDeductible = value.PreviousIsTaxDeductible,
+        NewIsTaxDeductible = value.NewIsTaxDeductible,
+        PreviousIsReimbursable = value.PreviousIsReimbursable,
+        NewIsReimbursable = value.NewIsReimbursable,
+        PreviousAssignmentSource = value.PreviousAssignmentSource,
+        NewAssignmentSource = value.NewAssignmentSource,
+        PreviousAppliedRuleId = value.PreviousAppliedRuleId?.ToString("D"),
+        NewAppliedRuleId = value.NewAppliedRuleId?.ToString("D"),
+        ReasonCode = value.ReasonCode,
+        Note = value.Note,
+        CreatedAt = value.CreatedAt.UtcDateTime,
+        PreviousVersion = value.PreviousVersion,
+        NewVersion = value.NewVersion,
         ReversesCorrectionId = value.ReversesCorrectionId?.ToString("D")
     };
 

@@ -33,8 +33,12 @@ public sealed class CategorizationApiTests
 
         using var previewResponse = await owner.PostAsJsonAsync("/api/categorization-rules/preview", new
         {
-            name = "Coffee preview", matchField = "merchant", matchText = "coffee",
-            transactionType = "expense", categoryId = OtherExpense, priority = 10
+            name = "Coffee preview",
+            matchField = "merchant",
+            matchText = "coffee",
+            transactionType = "expense",
+            categoryId = OtherExpense,
+            priority = 10
         });
         previewResponse.EnsureSuccessStatusCode();
         var preview = await previewResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();

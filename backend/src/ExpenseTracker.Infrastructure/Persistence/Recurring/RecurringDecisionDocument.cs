@@ -20,10 +20,16 @@ public sealed class RecurringDecisionDocument
 
     public static RecurringDecisionDocument FromDomain(RecurringDecision value) => new()
     {
-        Id = value.Id.ToString("D"), Owner = LedgerOwnerDocument.FromDomain(value.OwnerKey),
-        Fingerprint = value.Fingerprint, State = value.State, DisplayName = value.DisplayName,
-        CorrectedCadence = value.CorrectedCadence, IsActive = value.IsActive,
-        CreatedAt = value.CreatedAt.UtcDateTime, UpdatedAt = value.UpdatedAt.UtcDateTime, Version = value.Version,
+        Id = value.Id.ToString("D"),
+        Owner = LedgerOwnerDocument.FromDomain(value.OwnerKey),
+        Fingerprint = value.Fingerprint,
+        State = value.State,
+        DisplayName = value.DisplayName,
+        CorrectedCadence = value.CorrectedCadence,
+        IsActive = value.IsActive,
+        CreatedAt = value.CreatedAt.UtcDateTime,
+        UpdatedAt = value.UpdatedAt.UtcDateTime,
+        Version = value.Version,
         Events = value.Events.Select(RecurringDecisionEventDocument.FromDomain).ToArray()
     };
 
@@ -43,8 +49,13 @@ public sealed class RecurringDecisionEventDocument
     [BsonElement("action")] public required string Action { get; init; }
     public static RecurringDecisionEventDocument FromDomain(RecurringDecisionEvent value) => new()
     {
-        Id = value.Id.ToString("D"), State = value.State, DisplayName = value.DisplayName, Cadence = value.Cadence,
-        CreatedAt = value.CreatedAt.UtcDateTime, Version = value.Version, Action = value.Action
+        Id = value.Id.ToString("D"),
+        State = value.State,
+        DisplayName = value.DisplayName,
+        Cadence = value.Cadence,
+        CreatedAt = value.CreatedAt.UtcDateTime,
+        Version = value.Version,
+        Action = value.Action
     };
     public RecurringDecisionEvent ToDomain() => new(Guid.Parse(Id), State, DisplayName, Cadence,
         new(CreatedAt, TimeSpan.Zero), Version, Action);

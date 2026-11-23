@@ -23,15 +23,23 @@ public sealed class TransactionClassificationTests
         var travel = await CreateId(owner, "/api/categories", new { name = "Travel", transactionType = "expense" });
         using var create = await owner.PostAsJsonAsync("/api/transactions", new
         {
-            operationId = Guid.NewGuid(), accountId = account, categoryId = food,
-            transactionType = "expense", amount = "20", occurredOn = "2026-11-21"
+            operationId = Guid.NewGuid(),
+            accountId = account,
+            categoryId = food,
+            transactionType = "expense",
+            amount = "20",
+            occurredOn = "2026-11-21"
         });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var transactionId = (await Json(create)).GetProperty("id").GetGuid();
 
         using var update = await owner.PatchAsJsonAsync($"/api/transactions/{transactionId}/classification", new
         {
-            categoryId = travel, isTaxDeductible = true, isReimbursable = true, version = 1, note = "Client trip"
+            categoryId = travel,
+            isTaxDeductible = true,
+            isReimbursable = true,
+            version = 1,
+            note = "Client trip"
         });
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
         var changed = await Json(update);
@@ -47,12 +55,18 @@ public sealed class TransactionClassificationTests
 
         using var stale = await owner.PatchAsJsonAsync($"/api/transactions/{transactionId}/classification", new
         {
-            categoryId = food, isTaxDeductible = false, isReimbursable = false, version = 1
+            categoryId = food,
+            isTaxDeductible = false,
+            isReimbursable = false,
+            version = 1
         });
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         using var invalid = await owner.PatchAsJsonAsync($"/api/transactions/{transactionId}/classification", new
         {
-            categoryId = travel, isTaxDeductible = true, isReimbursable = true, version = 2
+            categoryId = travel,
+            isTaxDeductible = true,
+            isReimbursable = true,
+            version = 2
         });
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var hidden = await other.GetAsync($"/api/transactions/{transactionId}/corrections");

@@ -24,7 +24,9 @@ public static class RecurringDetector
         var gaps = rows.Zip(rows.Skip(1), (left, right) => right.OccurredOn.DayNumber - left.OccurredOn.DayNumber).ToArray();
         var ranked = RecurringCadence.All.Select((cadence, order) => new
         {
-            Cadence = cadence, Matches = gaps.Count(cadence.Contains), Order = order
+            Cadence = cadence,
+            Matches = gaps.Count(cadence.Contains),
+            Order = order
         }).Where(x => x.Matches * 3 >= gaps.Length * 2)
           .OrderByDescending(x => x.Matches).ThenBy(x => x.Order).FirstOrDefault();
         if (ranked is null) return null;

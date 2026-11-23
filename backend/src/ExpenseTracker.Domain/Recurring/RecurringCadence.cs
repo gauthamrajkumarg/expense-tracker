@@ -22,8 +22,11 @@ public sealed record RecurringCadence
     public bool Contains(int calendarDays) => calendarDays >= MinimumDays && calendarDays <= MaximumDays;
     public DateOnly Next(DateOnly date) => Value switch
     {
-        Weekly => date.AddDays(7), Monthly => date.AddMonths(1), Quarterly => date.AddMonths(3),
-        Yearly => date.AddYears(1), _ => throw new InvalidOperationException()
+        Weekly => date.AddDays(7),
+        Monthly => date.AddMonths(1),
+        Quarterly => date.AddMonths(3),
+        Yearly => date.AddYears(1),
+        _ => throw new InvalidOperationException()
     };
 
     public static IReadOnlyList<RecurringCadence> All { get; } =
