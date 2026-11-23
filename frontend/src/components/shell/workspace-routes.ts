@@ -7,6 +7,7 @@ import {
   Tags,
   UserRound,
   WalletCards,
+  Repeat2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -55,6 +56,13 @@ export const workspaceRoutes = [
     breadcrumbs: ["Home", "Categories"],
     permission: "authenticated",
     Icon: Tags,
+  },
+  {
+    path: "/recurring",
+    label: "Recurring",
+    breadcrumbs: ["Home", "Recurring"],
+    permission: "authenticated",
+    Icon: Repeat2,
   },
   {
     path: "/rules",

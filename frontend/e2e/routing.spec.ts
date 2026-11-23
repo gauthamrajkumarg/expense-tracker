@@ -47,17 +47,35 @@ test("workspace routing opens imports directly", async ({ page }) => {
   await expect(page).toHaveURL(/\/imports$/);
 });
 
+test("workspace routing opens recurring directly with menu and breadcrumb", async ({
+  page,
+}) => {
+  await installLedger(page);
+  await page.goto("/recurring");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Recurring" }),
+  ).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveText(
+    "HomeRecurring",
+  );
+  await expect(
+    page
+      .getByRole("navigation", { name: "Desktop primary" })
+      .getByRole("link", { name: "Recurring" }),
+  ).toHaveAttribute("aria-current", "page");
+});
+
 test("workspace routing returns an anonymous deep link after sign-in", async ({
   page,
 }) => {
   await installLedger(page, { signedOut: true });
-  await page.goto("/rules");
+  await page.goto("/recurring");
 
-  await expect(page).toHaveURL(/\/rules$/);
+  await expect(page).toHaveURL(/\/recurring$/);
   // The real OIDC callback completes with a document navigation. The HTTP
   // fixture handles the redirect in-process, so reload once to model it.
   await page.reload();
   await expect(
-    page.getByRole("heading", { level: 1, name: "Rules" }),
+    page.getByRole("heading", { level: 1, name: "Recurring" }),
   ).toBeVisible();
 });

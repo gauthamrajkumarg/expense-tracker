@@ -595,6 +595,53 @@ test("personal classification history reverses cleanly at 320px and 200% text", 
   expect(api.unexpected).toEqual([]);
 });
 
+test("recurring obligations can be confirmed, corrected, dismissed, revealed, and reset", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const api = await installLedger(page);
+  await page.goto("/recurring");
+  await expect(page.getByText("Synthetic Coffee Membership")).toBeVisible();
+  await page
+    .getByText("Synthetic Coffee Membership")
+    .locator("xpath=ancestor::li")
+    .getByRole("button", { name: "Confirm" })
+    .click();
+  await expect(page.getByRole("status")).toContainText("confirmed");
+  const cloud = page
+    .getByText("Synthetic Cloud Plan")
+    .locator("xpath=ancestor::li");
+  await cloud.getByText("Correct name or cadence").click();
+  await cloud.getByLabel("Display name").fill("Corrected Cloud Obligation");
+  await cloud.getByLabel("Cadence").selectOption("yearly");
+  await cloud.getByRole("button", { name: "Save correction" }).click();
+  await expect(page.getByText("Corrected Cloud Obligation")).toBeVisible();
+  await page
+    .getByText("Corrected Cloud Obligation")
+    .locator("xpath=ancestor::li")
+    .getByRole("button", { name: "Reset to undecided" })
+    .click();
+  await expect(page.getByText("Synthetic Cloud Plan")).toBeVisible();
+  await page
+    .getByText("Synthetic Cloud Plan")
+    .locator("xpath=ancestor::li")
+    .getByRole("button", { name: "Dismiss" })
+    .click();
+  await page
+    .getByRole("checkbox", { name: "Show dismissed candidates" })
+    .check();
+  await expect(
+    page.getByRole("heading", { name: "Dismissed candidates" }),
+  ).toBeVisible();
+  await expect(page.getByText("Synthetic Cloud Plan")).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await noOverflow(page);
+  await accessibility(page);
+  expect(api.unexpected).toEqual([]);
+});
+
 for (const viewport of [
   { width: 320, height: 256 },
   { width: 640, height: 512 },

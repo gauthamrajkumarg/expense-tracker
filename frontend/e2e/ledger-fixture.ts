@@ -134,6 +134,45 @@ export async function installLedger(
       : [{ ...transaction }];
   let rules: Schemas["CategorizationRuleResponse"][] = [];
   let corrections: Schemas["ClassificationCorrectionResponse"][] = [];
+  const recurringBase: Schemas["RecurringCandidateResponse"][] = ["a", "b"].map(
+    (suffix, index) => ({
+      fingerprint: `v1_${suffix.repeat(64)}`,
+      displayName:
+        index === 0 ? "Synthetic Coffee Membership" : "Synthetic Cloud Plan",
+      normalizedMerchant: index === 0 ? "SYNTHETIC COFFEE" : "SYNTHETIC CLOUD",
+      currency: "THB",
+      cadence: "monthly",
+      occurrenceCount: 3,
+      gapCount: 2,
+      matchingGapCount: 2,
+      lastOccurrence: "2026-03-01",
+      nextExpectedDate: "2026-04-01",
+      medianAmount: index === 0 ? "100" : "200",
+      minimumAmount: index === 0 ? "90" : "200",
+      maximumAmount: index === 0 ? "110" : "200",
+      isVariableAmount: index === 0,
+      confidenceExplanation: "2 of 2 calendar gaps fit monthly.",
+      evidence: [
+        {
+          transactionId,
+          occurredOn: "2026-03-01",
+          amount: index === 0 ? "100" : "200",
+          currency: "THB",
+        },
+      ],
+      decisionState: "undecided",
+      decisionVersion: null,
+    }),
+  );
+  const recurringDecisions = new Map<
+    string,
+    {
+      state: string;
+      displayName?: string | null;
+      cadence?: string | null;
+      version: number;
+    }
+  >();
   let monthlyBudget: Schemas["MonthlyBudgetResponse"] | null = null;
   let recalculationId: string | null = null;
   let firstPageAttempts = 0;
@@ -209,6 +248,68 @@ export async function installLedger(
       );
     if (method === "GET" && path === "/api/categorization-rules")
       return json(rules);
+    if (method === "GET" && path === "/api/recurring-candidates") {
+      const views = recurringBase.map((candidate) => {
+        const decision = recurringDecisions.get(candidate.fingerprint);
+        return decision
+          ? {
+              ...candidate,
+              displayName: decision.displayName ?? candidate.displayName,
+              cadence: decision.cadence ?? candidate.cadence,
+              decisionState: decision.state,
+              decisionVersion: decision.version,
+            }
+          : candidate;
+      });
+      const includeDismissed =
+        url.searchParams.get("includeDismissed") === "true";
+      return json({
+        confirmed: views.filter((item) => item.decisionState === "confirmed"),
+        likely: views.filter((item) => item.decisionState === "undecided"),
+        dismissed: includeDismissed
+          ? views.filter((item) => item.decisionState === "dismissed")
+          : [],
+      } satisfies Schemas["RecurringOverviewResponse"]);
+    }
+    const recurringMatch = path.match(
+      /^\/api\/recurring-candidates\/(v1_[0-9a-f]{64})\/decision$/,
+    );
+    if (recurringMatch && method === "PUT") {
+      const fingerprint = recurringMatch[1];
+      const body =
+        request.postDataJSON() as Schemas["PutRecurringDecisionRequest"];
+      const current = recurringDecisions.get(fingerprint);
+      const version = (current?.version ?? 0) + 1;
+      recurringDecisions.set(fingerprint, {
+        state: body.state,
+        displayName: body.displayName,
+        cadence: body.correctedCadence,
+        version,
+      });
+      return json({
+        fingerprint,
+        state: body.state,
+        displayName: body.displayName ?? null,
+        correctedCadence: body.correctedCadence ?? null,
+        isActive: true,
+        version,
+        eventCount: version,
+      } satisfies Schemas["RecurringDecisionResponse"]);
+    }
+    if (recurringMatch && method === "DELETE") {
+      const fingerprint = recurringMatch[1];
+      const current = recurringDecisions.get(fingerprint)!;
+      recurringDecisions.delete(fingerprint);
+      return json({
+        fingerprint,
+        state: current.state,
+        displayName: current.displayName ?? null,
+        correctedCadence: current.cadence ?? null,
+        isActive: false,
+        version: current.version + 1,
+        eventCount: current.version + 1,
+      } satisfies Schemas["RecurringDecisionResponse"]);
+    }
     if (method === "GET" && path === "/api/insights/monthly")
       return json({
         month: url.searchParams.get("month") ?? "2026-10",

@@ -10,6 +10,7 @@ import { InsightDashboard } from "@/features/insights/insight-dashboard";
 import { ProfileMaintenance } from "@/features/onboarding/profile-maintenance";
 import { RuleManager } from "@/features/organization/rule-manager";
 import { TransactionWorkspace } from "@/features/transactions/transaction-workspace";
+import { RecurringWorkspace } from "@/features/recurring/recurring-workspace";
 import { useWorkspace } from "./workspace-context";
 
 function PageHeader({
@@ -163,6 +164,18 @@ export function RulesPage() {
         description="Create explainable rules, preview their reach, then choose when to apply them."
       />
       <RuleManager categories={categories} onApplied={incrementRevision} />
+    </section>
+  );
+}
+
+export function RecurringPage() {
+  return (
+    <section className="space-y-5">
+      <PageHeader
+        title="Recurring"
+        description="Review likely recurring expenses and decide which are ongoing obligations."
+      />
+      <RecurringWorkspace />
     </section>
   );
 }
