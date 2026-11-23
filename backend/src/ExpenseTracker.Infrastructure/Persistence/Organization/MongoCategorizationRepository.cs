@@ -48,13 +48,13 @@ public sealed class MongoCategorizationRepository(IMongoDatabase database, Ledge
         if (rows.Count > 5000) throw new InvalidOperationException("Categorization candidate set exceeds the supported limit.");
         return rows.Select(x => x.ToDomain()).ToArray();
     }
-    public async Task<bool> TryAssignAsync(UserIdentity owner, Guid id, long version, Category category, Guid ruleId, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> TryAssignAsync(UserIdentity owner, FinancialTransaction transaction, long version, CancellationToken ct)
     {
-        var update = Builders<TransactionDocument>.Update.Set(x => x.CategoryId, category.Id.ToString("D"))
-            .Set(x => x.CategoryAssignmentSource, "rule").Set(x => x.AppliedRuleId, ruleId.ToString("D"))
-            .Set(x => x.UpdatedAt, now.UtcDateTime).Inc(x => x.Version, 1);
-        var result = await transactions.UpdateOneAsync(AssignmentFilter(owner, id, version), update, new UpdateOptions { Collation = Collation.Simple }, ct);
-        return result.ModifiedCount == 1;
+        if (transaction.OwnerKey != OwnerKey.Create(owner.Issuer, owner.Subject) || transaction.Version != version + 1)
+            throw new InvalidOperationException("Transaction assignment mismatch.");
+        var result = await transactions.ReplaceOneAsync(AssignmentFilter(owner, transaction.Id, version),
+            TransactionDocument.FromDomain(transaction), new ReplaceOptions { Collation = Collation.Simple }, ct);
+        return result.MatchedCount == 1;
     }
     internal static FilterDefinition<CategorizationRuleDocument> RuleOwnerFilter(UserIdentity owner) =>
         Builders<CategorizationRuleDocument>.Filter.Eq("owner.issuer", owner.Issuer) & Builders<CategorizationRuleDocument>.Filter.Eq("owner.subject", owner.Subject);

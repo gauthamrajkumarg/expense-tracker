@@ -3,6 +3,7 @@ using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Application.Ledger;
 using ExpenseTracker.Domain.Common;
 using ExpenseTracker.Domain.Organization;
+using ExpenseTracker.Domain.Transactions;
 
 namespace ExpenseTracker.Application.Organization;
 
@@ -28,10 +29,17 @@ public sealed class CategorizationService(ICategorizationRepository repository, 
         var category = await Category(owner, draft.CategoryId, cancellationToken);
         var rule = CategorizationRule.Create(Key(owner), draft.Name, draft.MatchField, draft.MatchText,
             draft.TransactionType, category, draft.Priority, timeProvider.GetUtcNow());
-        var matches = (await repository.ListCandidatesAsync(owner, rule.TransactionType, cancellationToken))
-            .Where(rule.Matches).ToArray();
+        var candidates = await repository.ListCandidatesAsync(owner, rule.TransactionType, cancellationToken);
+        var matches = candidates.Where(rule.Matches).ToArray();
+        var rules = (await repository.ListRulesAsync(owner, cancellationToken)).Where(x => x.IsEnabled)
+            .Append(rule).OrderBy(x => x.Priority).ThenBy(x => x.CreatedAt).ThenBy(x => x.Id).ToArray();
+        var protectedCount = matches.Count(x => TransactionAssignmentSource.IsProtected(x.CategoryAssignmentSource));
+        var eligible = matches.Where(x => !TransactionAssignmentSource.IsProtected(x.CategoryAssignmentSource)).ToArray();
+        var winning = eligible.Count(x => Winner(rules, x)?.Id == rule.Id);
+        var shadowed = eligible.Length - winning;
         return new(rule, matches.Length, matches.Take(50).Select(t => new CategorizationPreviewItem(
-            t.Id, t.OccurredOn, t.Merchant, t.Note, t.CategoryId, t.Version, t.CategoryAssignmentSource)).ToArray());
+            t.Id, t.OccurredOn, t.Merchant, t.Note, t.CategoryId, t.Version, t.CategoryAssignmentSource)).ToArray(),
+            winning, shadowed, protectedCount);
     }
 
     public async Task<CategorizationRule> UpdateAsync(UserIdentity owner, Guid ruleId,
@@ -61,21 +69,31 @@ public sealed class CategorizationService(ICategorizationRepository repository, 
     {
         var rule = await repository.FindRuleAsync(owner, ruleId, cancellationToken) ?? throw new LedgerNotFoundException();
         var category = await Category(owner, rule.CategoryId, cancellationToken);
+        var rules = (await repository.ListRulesAsync(owner, cancellationToken)).Where(x => x.IsEnabled)
+            .OrderBy(x => x.Priority).ThenBy(x => x.CreatedAt).ThenBy(x => x.Id).ToArray();
         var matches = (await repository.ListCandidatesAsync(owner, rule.TransactionType, cancellationToken))
             .Where(rule.Matches).ToArray();
         var applied = 0;
+        var protectedCount = 0;
+        var shadowed = 0;
         foreach (var transaction in matches)
         {
-            if (transaction.AppliedRuleId == rule.Id &&
-                (transaction.CategoryAssignmentSource == "manual" || transaction.CategoryId == rule.CategoryId)) continue;
-            if (await repository.TryAssignAsync(owner, transaction.Id, transaction.Version, category, rule.Id,
-                timeProvider.GetUtcNow(), cancellationToken)) applied++;
+            if (TransactionAssignmentSource.IsProtected(transaction.CategoryAssignmentSource)) { protectedCount++; continue; }
+            if (Winner(rules, transaction)?.Id != rule.Id) { shadowed++; continue; }
+            if (transaction.AppliedRuleId == rule.Id && transaction.CategoryId == rule.CategoryId) continue;
+            var classified = transaction.ApplyClassification(category, transaction.IsTaxDeductible,
+                transaction.IsReimbursable, TransactionAssignmentSource.Rule, rule.Id, "rule_applied", null,
+                transaction.Version, timeProvider.GetUtcNow());
+            if (await repository.TryAssignAsync(owner, classified, transaction.Version, cancellationToken)) applied++;
         }
-        return new(rule.Id, matches.Length, applied);
+        return new(rule.Id, matches.Length, applied, protectedCount, shadowed, applied);
     }
 
     private async Task<Domain.Categories.Category> Category(UserIdentity owner, Guid id, CancellationToken ct) =>
         await categories.FindAsync(owner, id, ct) ?? throw new LedgerNotFoundException();
 
     private static OwnerKey Key(UserIdentity owner) => OwnerKey.Create(owner.Issuer, owner.Subject);
+
+    private static CategorizationRule? Winner(IEnumerable<CategorizationRule> rules, FinancialTransaction transaction) =>
+        rules.FirstOrDefault(x => x.Matches(transaction));
 }

@@ -16,6 +16,12 @@ export type CreateRecovery = {
 };
 export type TransactionUpdate =
   components["schemas"]["UpdateTransactionRequest"];
+export type ClassificationUpdate =
+  components["schemas"]["UpdateClassificationRequest"];
+export type ClassificationCorrection =
+  components["schemas"]["ClassificationCorrectionResponse"];
+export type ClassificationCorrectionPage =
+  components["schemas"]["ClassificationCorrectionPageResponse"];
 export type TransactionQuery = NonNullable<
   operations["ListTransactions"]["parameters"]["query"]
 >;

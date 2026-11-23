@@ -12,6 +12,6 @@ public interface ICategorizationRepository
     Task CreateRuleAsync(UserIdentity owner, CategorizationRule rule, CancellationToken cancellationToken);
     Task<bool> TryUpdateRuleAsync(UserIdentity owner, CategorizationRule rule, long expectedVersion, CancellationToken cancellationToken);
     Task<IReadOnlyList<FinancialTransaction>> ListCandidatesAsync(UserIdentity owner, string transactionType, CancellationToken cancellationToken);
-    Task<bool> TryAssignAsync(UserIdentity owner, Guid transactionId, long expectedVersion, Category category,
-        Guid ruleId, DateTimeOffset now, CancellationToken cancellationToken);
+    Task<bool> TryAssignAsync(UserIdentity owner, FinancialTransaction transaction,
+        long expectedVersion, CancellationToken cancellationToken);
 }

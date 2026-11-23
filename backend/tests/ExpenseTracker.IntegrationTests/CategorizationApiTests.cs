@@ -31,10 +31,34 @@ public sealed class CategorizationApiTests
         var created = await createdResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         var id = created.GetProperty("id").GetGuid();
 
+        using var previewResponse = await owner.PostAsJsonAsync("/api/categorization-rules/preview", new
+        {
+            name = "Coffee preview",
+            matchField = "merchant",
+            matchText = "coffee",
+            transactionType = "expense",
+            categoryId = OtherExpense,
+            priority = 10
+        });
+        previewResponse.EnsureSuccessStatusCode();
+        var preview = await previewResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal(0, preview.GetProperty("winningMatches").GetInt32());
+        Assert.Equal(0, preview.GetProperty("shadowedMatches").GetInt32());
+        Assert.Equal(0, preview.GetProperty("protectedMatches").GetInt32());
+
+        using var appliedResponse = await owner.PostAsync($"/api/categorization-rules/{id}/apply", null);
+        appliedResponse.EnsureSuccessStatusCode();
+        var applied = await appliedResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal(0, applied.GetProperty("protectedCount").GetInt32());
+        Assert.Equal(0, applied.GetProperty("shadowedCount").GetInt32());
+        Assert.Equal(0, applied.GetProperty("correctionCount").GetInt32());
+
         Assert.Single((await owner.GetFromJsonAsync<System.Text.Json.JsonElement[]>("/api/categorization-rules"))!);
         Assert.Empty((await other.GetFromJsonAsync<System.Text.Json.JsonElement[]>("/api/categorization-rules"))!);
         using var foreign = await other.DeleteAsync($"/api/categorization-rules/{id}?version=1");
         Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using var foreignApply = await other.PostAsync($"/api/categorization-rules/{id}/apply", null);
+        Assert.Equal(HttpStatusCode.NotFound, foreignApply.StatusCode);
         using var disabled = await owner.DeleteAsync($"/api/categorization-rules/{id}?version=1");
         Assert.Equal(HttpStatusCode.OK, disabled.StatusCode);
         using var stale = await owner.DeleteAsync($"/api/categorization-rules/{id}?version=1");

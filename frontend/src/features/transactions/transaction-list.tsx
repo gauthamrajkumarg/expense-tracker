@@ -10,6 +10,7 @@ export function TransactionList({
   homeCurrency,
   onEdit,
   onDelete,
+  onClassify,
 }: {
   transactions: Transaction[];
   accounts: Account[];
@@ -17,6 +18,7 @@ export function TransactionList({
   homeCurrency?: string;
   onEdit: (transaction: Transaction, trigger: HTMLButtonElement) => void;
   onDelete: (transaction: Transaction, trigger: HTMLButtonElement) => void;
+  onClassify: (transaction: Transaction, trigger: HTMLButtonElement) => void;
 }) {
   const accountName = (transaction: Transaction) =>
     accounts.find((account) => account.id === transaction.accountId)?.name ??
@@ -36,6 +38,13 @@ export function TransactionList({
   );
   const actions = (transaction: Transaction) => (
     <div className="flex flex-wrap gap-1">
+      <Button
+        variant="ghost"
+        onClick={(event) => onClassify(transaction, event.currentTarget)}
+        aria-label={`Classify ${categoryName(transaction)} on ${transaction.occurredOn}`}
+      >
+        Classify
+      </Button>
       <Button
         variant="ghost"
         onClick={(event) => onEdit(transaction, event.currentTarget)}
@@ -90,6 +99,17 @@ export function TransactionList({
                 <p className="text-muted-foreground text-sm">
                   {direction(transaction) === "income" ? "Income" : "Expense"}
                 </p>
+                {(transaction.isTaxDeductible ||
+                  transaction.isReimbursable) && (
+                  <p className="mt-2 text-sm">
+                    {transaction.isTaxDeductible && "Personal tax marker"}
+                    {transaction.isTaxDeductible &&
+                      transaction.isReimbursable &&
+                      " · "}
+                    {transaction.isReimbursable &&
+                      "Personal reimbursable marker"}
+                  </p>
+                )}
                 {transaction.merchant && (
                   <p className="mt-2">Merchant: {transaction.merchant}</p>
                 )}

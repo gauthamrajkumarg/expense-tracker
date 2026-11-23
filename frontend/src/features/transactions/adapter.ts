@@ -7,6 +7,7 @@ import type {
   TransactionQuery,
   TransactionUpdate,
   RecalculationRequest,
+  ClassificationUpdate,
 } from "./types";
 async function read<T>(
   request: Promise<{
@@ -107,6 +108,47 @@ export const transactionApi = {
         params: { path: { transactionId } },
         body,
       }),
+    ),
+  updateClassification: (
+    transactionId: string,
+    body: ClassificationUpdate,
+    signal?: AbortSignal,
+  ) =>
+    read(
+      apiClient.PATCH("/api/transactions/{transactionId}/classification", {
+        ...options(signal),
+        params: { path: { transactionId } },
+        body,
+      }),
+    ),
+  listCorrections: (
+    transactionId: string,
+    cursor?: string,
+    limit = 20,
+    signal?: AbortSignal,
+  ) =>
+    read(
+      apiClient.GET("/api/transactions/{transactionId}/corrections", {
+        ...options(signal),
+        params: { path: { transactionId }, query: { cursor, limit } },
+      }),
+    ),
+  reverseCorrection: (
+    transactionId: string,
+    correctionId: string,
+    version: ClassificationUpdate["version"],
+    note?: string,
+    signal?: AbortSignal,
+  ) =>
+    read(
+      apiClient.POST(
+        "/api/transactions/{transactionId}/corrections/{correctionId}/reverse",
+        {
+          ...options(signal),
+          params: { path: { transactionId, correctionId } },
+          body: { version, note },
+        },
+      ),
     ),
   remove: async (transaction: Transaction): Promise<void> => {
     await read(

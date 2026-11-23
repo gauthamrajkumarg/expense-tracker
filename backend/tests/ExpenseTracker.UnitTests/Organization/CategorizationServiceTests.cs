@@ -25,8 +25,10 @@ public sealed class CategorizationServiceTests
 
         var preview = await fixture.Service.PreviewAsync(Owner, draft, default);
 
-        Assert.Equal(1, preview.TotalMatches);
-        Assert.Single(preview.Sample);
+        Assert.Equal(2, preview.TotalMatches);
+        Assert.Equal(1, preview.WinningMatches);
+        Assert.Equal(1, preview.ProtectedMatches);
+        Assert.Equal(2, preview.Sample.Count);
         Assert.Equal(fixture.Coffee.Id, preview.Sample[0].TransactionId);
         Assert.Empty(fixture.Repository.Assignments);
     }
@@ -42,8 +44,27 @@ public sealed class CategorizationServiceTests
         var second = await fixture.Service.ApplyAsync(Owner, rule.Id, default);
 
         Assert.Equal(1, first.AppliedCount);
+        Assert.Equal(1, first.ProtectedCount);
+        Assert.Equal(1, first.CorrectionCount);
         Assert.Equal(0, second.AppliedCount);
         Assert.Equal("rule", fixture.Repository.Transactions.Single(t => t.Id == fixture.Coffee.Id).CategoryAssignmentSource);
+    }
+
+    [Fact]
+    public async Task Higher_priority_matching_rule_shadows_selected_rule()
+    {
+        var fixture = await Fixture.Create();
+        await fixture.Service.CreateAsync(Owner,
+            new("Preferred coffee", "merchant", "coffee", "expense", fixture.Food.Id, 1), default);
+        var selected = await fixture.Service.CreateAsync(Owner,
+            new("Fallback coffee", "merchant", "coffee", "expense", fixture.Food.Id, 10), default);
+
+        var result = await fixture.Service.ApplyAsync(Owner, selected.Id, default);
+
+        Assert.Equal(2, result.MatchedCount);
+        Assert.Equal(1, result.ProtectedCount);
+        Assert.Equal(1, result.ShadowedCount);
+        Assert.Equal(0, result.AppliedCount);
     }
 
     [Fact]
@@ -85,9 +106,10 @@ public sealed class CategorizationServiceTests
             await categories.CreateAsync(Owner, food, default);
             var account = FinancialAccount.Create(key, "Wallet", "cash", CurrencyCode.Create("THB"), MoneyAmount.Create(0), Now);
             var coffee = FinancialTransaction.Create(key, account, SystemCategories.All.Single(c => c.Name == "Other expense"),
-                "expense", MoneyAmount.Create(80), new(2026, 10, 27), "morning", Now, "Coffee House", "import");
+                "expense", MoneyAmount.Create(80), new(2026, 10, 27), "morning", Now, "Coffee House",
+                TransactionAssignmentSource.Uncategorized);
             var groceries = FinancialTransaction.Create(key, account, food, "expense", MoneyAmount.Create(100),
-                new(2026, 10, 27), null, Now, "Market", "manual");
+                new(2026, 10, 27), null, Now, "Coffee Market", TransactionAssignmentSource.Manual);
             var repository = new FakeCategorizationRepository([coffee, groceries]);
             return new(new(repository, categories, new FixedTimeProvider(Now)), repository, food, coffee);
         }
@@ -129,13 +151,13 @@ public sealed class CategorizationServiceTests
         }
         public Task<IReadOnlyList<FinancialTransaction>> ListCandidatesAsync(UserIdentity owner, string transactionType, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<FinancialTransaction>>(Transactions.Where(x => x.OwnerKey == Key(owner) && x.TransactionType == transactionType).ToArray());
-        public Task<bool> TryAssignAsync(UserIdentity owner, Guid transactionId, long expectedVersion, Category category,
-            Guid ruleId, DateTimeOffset now, CancellationToken ct)
+        public Task<bool> TryAssignAsync(UserIdentity owner, FinancialTransaction transaction,
+            long expectedVersion, CancellationToken ct)
         {
-            var index = Transactions.FindIndex(x => x.Id == transactionId && x.OwnerKey == Key(owner) && x.Version == expectedVersion);
+            var index = Transactions.FindIndex(x => x.Id == transaction.Id && x.OwnerKey == Key(owner) && x.Version == expectedVersion);
             if (index < 0) return Task.FromResult(false);
-            Transactions[index] = Transactions[index].AssignCategory(category, ruleId, expectedVersion, now);
-            Assignments.Add(transactionId);
+            Transactions[index] = transaction;
+            Assignments.Add(transaction.Id);
             return Task.FromResult(true);
         }
         private static OwnerKey Key(UserIdentity owner) => OwnerKey.Create(owner.Issuer, owner.Subject);

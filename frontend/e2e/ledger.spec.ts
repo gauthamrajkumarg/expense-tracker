@@ -542,13 +542,11 @@ test("rule preview and explicit apply preserve a manually categorized transactio
     .fill("Synthetic Cafe");
   await page.getByRole("button", { name: "Preview matches" }).click();
   await expect(page.getByText("1 matching transactions")).toBeVisible();
-  await expect(
-    page.getByText(/manual categories are protected/i),
-  ).toBeVisible();
+  await expect(page.getByText(/0 winning.*1 protected/i)).toBeVisible();
   await page.getByRole("button", { name: "Save rule" }).click();
   await page.getByRole("button", { name: "Apply rule" }).click();
   await expect(
-    page.getByRole("status").filter({ hasText: "0 transactions updated" }),
+    page.getByRole("status").filter({ hasText: "0 updated · 1 protected" }),
   ).toBeVisible();
   expect(
     api.writes.some(
@@ -562,6 +560,86 @@ test("rule preview and explicit apply preserve a manually categorized transactio
   ).toBe(false);
   expect(api.unexpected).toEqual([]);
   await noOverflow(page);
+});
+
+test("personal classification history reverses cleanly at 320px and 200% text", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const api = await installLedger(page);
+  await openLedger(page);
+  const trigger = page.getByRole("button", { name: /^Classify / }).last();
+  await trigger.click();
+  const panel = page.getByRole("dialog", { name: "Classify transaction" });
+  await expect(panel.getByText(/not tax advice/i)).toBeVisible();
+  await panel.getByRole("checkbox", { name: /tax-deductible marker/i }).check();
+  await panel.getByRole("checkbox", { name: /reimbursable marker/i }).check();
+  await panel.getByLabel("Reason (optional)").fill("Client trip");
+  await panel.getByRole("button", { name: "Save classification" }).click();
+  await expect(panel.getByText(/→/).first()).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await noOverflow(page);
+  await accessibility(page);
+  await panel.getByRole("button", { name: "Reverse this correction" }).click();
+  await expect(panel.getByText("Reversal")).toBeVisible();
+  await panel.getByRole("button", { name: "Close editor" }).click();
+  await expect(trigger).toBeFocused();
+  expect(
+    api.writes.some((write) => write.path.endsWith("/classification")),
+  ).toBe(true);
+  expect(api.writes.some((write) => write.path.endsWith("/reverse"))).toBe(
+    true,
+  );
+  expect(api.unexpected).toEqual([]);
+});
+
+test("recurring obligations can be confirmed, corrected, dismissed, revealed, and reset", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const api = await installLedger(page);
+  await page.goto("/recurring");
+  await expect(page.getByText("Synthetic Coffee Membership")).toBeVisible();
+  await page
+    .getByText("Synthetic Coffee Membership")
+    .locator("xpath=ancestor::li")
+    .getByRole("button", { name: "Confirm" })
+    .click();
+  await expect(page.getByRole("status")).toContainText("confirmed");
+  const cloud = page
+    .getByText("Synthetic Cloud Plan")
+    .locator("xpath=ancestor::li");
+  await cloud.getByText("Correct name or cadence").click();
+  await cloud.getByLabel("Display name").fill("Corrected Cloud Obligation");
+  await cloud.getByLabel("Cadence").selectOption("yearly");
+  await cloud.getByRole("button", { name: "Save correction" }).click();
+  await expect(page.getByText("Corrected Cloud Obligation")).toBeVisible();
+  await page
+    .getByText("Corrected Cloud Obligation")
+    .locator("xpath=ancestor::li")
+    .getByRole("button", { name: "Reset to undecided" })
+    .click();
+  await expect(page.getByText("Synthetic Cloud Plan")).toBeVisible();
+  await page
+    .getByText("Synthetic Cloud Plan")
+    .locator("xpath=ancestor::li")
+    .getByRole("button", { name: "Dismiss" })
+    .click();
+  await page
+    .getByRole("checkbox", { name: "Show dismissed candidates" })
+    .check();
+  await expect(
+    page.getByRole("heading", { name: "Dismissed candidates" }),
+  ).toBeVisible();
+  await expect(page.getByText("Synthetic Cloud Plan")).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await noOverflow(page);
+  await accessibility(page);
+  expect(api.unexpected).toEqual([]);
 });
 
 for (const viewport of [

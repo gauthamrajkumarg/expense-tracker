@@ -8,8 +8,9 @@ export function RulePreview({ preview }: { preview: Preview }) {
         {preview.totalMatches} matching transactions
       </h3>
       <p className="text-muted-foreground text-sm">
-        Existing manual categories are protected during automatic reprocessing.
-        Confirm Apply only after reviewing this sample.
+        {preview.winningMatches} winning · {preview.shadowedMatches} shadowed by
+        a higher-priority rule · {preview.protectedMatches} protected manual or
+        imported. Confirm Apply only after reviewing this sample.
       </p>
       {preview.sample.length ? (
         <ul className="space-y-2">

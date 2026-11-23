@@ -10,6 +10,7 @@ import {
   ImportsPage,
   ProfilePage,
   RulesPage,
+  RecurringPage,
   TransactionsPage,
 } from "./workspace-pages";
 
@@ -45,6 +46,7 @@ describe.each([
   ["Accounts", <AccountsPage key="accounts" />],
   ["Categories", <CategoriesPage key="categories" />],
   ["Rules", <RulesPage key="rules" />],
+  ["Recurring", <RecurringPage key="recurring" />],
   ["Exports", <ExportsPage key="exports" />],
   ["Profile", <ProfilePage key="profile" />],
 ] as const)("%s workspace page", (heading, page) => {

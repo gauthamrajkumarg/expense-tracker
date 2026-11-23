@@ -1,4 +1,5 @@
 using ExpenseTracker.Application.Ledger;
+using ExpenseTracker.Application.Recurring;
 using ExpenseTracker.Domain.Common;
 
 namespace ExpenseTracker.Api.Endpoints;
@@ -19,6 +20,11 @@ internal static class LedgerEndpointResults
         catch (LedgerConflictException error)
         {
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "The resource could not be changed.", detail: error.Message);
+        }
+        catch (RecurringCapacityExceededException error)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "Recurring analysis capacity exceeded.", detail: error.Message);
         }
     }
 

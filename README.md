@@ -12,6 +12,8 @@ Quick Entry prepares an editable draft with visible source/confidence labels. No
 
 Historical normalization keeps each original transaction amount and currency and records a separate dated snapshot with the target amount, rate, status, and provenance. Local development and tests use a small, deterministic fixture corpus; it is **not live market data**. Production has no configured cross-currency rate source yet and reports those results as unavailable. A private, opt-in synthetic demo ledger can exercise the fixture outcomes locally. See the [currency normalization runbook](docs/runbooks/currency-normalization.md) for rates, recalculation, demo setup, and operational limits.
 
+Financial organization is explainable and reversible. Users can classify transactions, add personal tags, inspect correction history, and reverse the latest correction. Rules apply only to uncategorized or previously rule-classified transactions; manual and imported classifications remain protected. The recurring workspace groups likely obligations using transparent cadence and amount evidence, then lets the owner confirm, dismiss, correct, or reset each suggestion. See the [financial organization runbook](docs/runbooks/financial-organization.md) for precedence, limits, privacy, and troubleshooting. Tags and recurring suggestions are personal organization aids, not tax, accounting, or legal determinations.
+
 Ledger writes and normalization snapshots require a transaction-capable MongoDB replica set; Aspire and Compose initialize the local single-node `rs0`. A standalone MongoDB server is insufficient. Ownership uses authenticated `(issuer, subject)`, never email or a resource ID alone. See [architecture](docs/architecture.md) and [development](docs/development.md) for boundaries and verification.
 
 The production browser gate uses synthetic fixtures without live identity or financial services:
@@ -119,7 +121,7 @@ Local configuration files are ignored by Git. Only the `appsettings.Local.exampl
 - OIDC authentication with strict cross-user isolation
 - Account-linked income and expense tracking
 - Historical exchange-rate normalization with conversion provenance
-- Safe statement import, explainable organization, and recurring-cost review
+- Safe statement import, explainable and reversible organization, and recurring-cost review
 - Cash-flow, budget, and runway insights
 - Privacy controls and a production-ready portfolio release
 

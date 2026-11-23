@@ -49,17 +49,25 @@ public sealed class TransactionPersistenceTests
         var owner = OwnerKey.Create("issuer", "owner"); var now = DateTimeOffset.UtcNow;
         var account = FinancialAccount.Create(owner, "Wallet", "cash", CurrencyCode.Create("USD"), MoneyAmount.Create(0), now);
         var category = Category.Create(owner, "Food", "expense", now);
+        var fallback = Category.CreateSystem(Guid.Parse("00000000-0000-0000-0000-000000000004"), "Other expense", "expense", now);
         var ruleId = Guid.NewGuid();
-        var transaction = FinancialTransaction.Create(owner, account, category, "expense", MoneyAmount.Create(1),
-            new(2026, 10, 27), null, now).AssignCategory(category, ruleId, 1, now);
+        var transaction = FinancialTransaction.Create(owner, account, fallback, "expense", MoneyAmount.Create(1),
+            new(2026, 10, 27), null, now, assignmentSource: TransactionAssignmentSource.Uncategorized)
+            .ApplyClassification(category, true, false, TransactionAssignmentSource.Rule, ruleId,
+                "rule_applied", null, 1, now);
 
         var bson = TransactionDocument.FromDomain(transaction).ToBsonDocument();
         var restored = BsonSerializer.Deserialize<TransactionDocument>(bson).ToDomain();
         Assert.Equal("rule", restored.CategoryAssignmentSource);
         Assert.Equal(ruleId, restored.AppliedRuleId);
+        Assert.True(restored.IsTaxDeductible);
+        Assert.Single(restored.Corrections);
 
         bson.Remove("categoryAssignmentSource");
         bson.Remove("appliedRuleId");
+        bson.Remove("isTaxDeductible");
+        bson.Remove("isReimbursable");
+        bson.Remove("classificationCorrections");
         var legacy = BsonSerializer.Deserialize<TransactionDocument>(bson).ToDomain();
         Assert.Equal("manual", legacy.CategoryAssignmentSource);
         Assert.Null(legacy.AppliedRuleId);

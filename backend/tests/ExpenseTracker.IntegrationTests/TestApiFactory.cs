@@ -11,6 +11,7 @@ using ExpenseTracker.Application.ExchangeRates;
 using ExpenseTracker.Application.Organization;
 using ExpenseTracker.Application.Insights;
 using ExpenseTracker.Application.Planning;
+using ExpenseTracker.Application.Recurring;
 using ExpenseTracker.Domain.Planning;
 using ExpenseTracker.Infrastructure;
 using ExpenseTracker.Testing;
@@ -94,6 +95,8 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
                 services.AddSingleton<ITransactionNormalizationRepository, InMemoryTransactionNormalizationRepository>();
                 services.RemoveAll<ICategorizationRepository>();
                 services.AddSingleton<ICategorizationRepository, InMemoryCategorizationRepository>();
+                services.RemoveAll<IRecurringRepository>();
+                services.AddSingleton<IRecurringRepository, InMemoryRecurringRepository>();
                 services.RemoveAll<IInsightRepository>();
                 services.AddSingleton<IInsightRepository, TestInsightRepository>();
                 services.RemoveAll<IMonthlyBudgetRepository>();

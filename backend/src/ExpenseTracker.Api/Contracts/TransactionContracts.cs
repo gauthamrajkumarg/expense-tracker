@@ -13,14 +13,43 @@ public sealed record UpdateTransactionRequest(Guid AccountId, Guid CategoryId, s
     DateOnly OccurredOn, long Version, string? Note = null, string? Currency = null, string? Merchant = null);
 public sealed record TransactionResponse(Guid Id, Guid AccountId, Guid CategoryId, string TransactionType, string Amount,
     string Currency, DateOnly OccurredOn, string? Note, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, long Version, string? Merchant,
-    TransactionNormalizationResponse? Normalization)
+    TransactionNormalizationResponse? Normalization, bool IsTaxDeductible, bool IsReimbursable,
+    string CategoryAssignmentSource, Guid? AppliedRuleId, int CorrectionCount)
 {
     public static TransactionResponse FromDomain(FinancialTransaction transaction, TransactionNormalizationView? normalization = null) =>
         new(transaction.Id, transaction.AccountId, transaction.CategoryId, transaction.TransactionType,
             transaction.Amount.Value.ToString(CultureInfo.InvariantCulture), transaction.Currency.Value, transaction.OccurredOn,
             transaction.Note, transaction.CreatedAt, transaction.UpdatedAt, transaction.Version, transaction.Merchant,
             normalization is not null && normalization.Snapshot.TransactionVersion == transaction.Version
-                ? TransactionNormalizationResponse.FromView(normalization) : null);
+                ? TransactionNormalizationResponse.FromView(normalization) : null,
+            transaction.IsTaxDeductible, transaction.IsReimbursable, transaction.CategoryAssignmentSource,
+            transaction.AppliedRuleId, transaction.Corrections.Count);
+}
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UpdateClassificationRequest(Guid CategoryId, bool IsTaxDeductible,
+    bool IsReimbursable, long Version, string? Note = null)
+{
+    public UpdateClassificationCommand ToCommand() => new(CategoryId, IsTaxDeductible, IsReimbursable, Version, Note);
+}
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ReverseClassificationCorrectionRequest(long Version, string? Note = null);
+public sealed record ClassificationCorrectionResponse(Guid Id, Guid PreviousCategoryId, Guid NewCategoryId,
+    bool PreviousIsTaxDeductible, bool NewIsTaxDeductible, bool PreviousIsReimbursable, bool NewIsReimbursable,
+    string PreviousAssignmentSource, string NewAssignmentSource, Guid? PreviousAppliedRuleId, Guid? NewAppliedRuleId,
+    string ReasonCode, string? Note, DateTimeOffset CreatedAt, long PreviousVersion, long NewVersion,
+    Guid? ReversesCorrectionId)
+{
+    public static ClassificationCorrectionResponse FromDomain(ClassificationCorrection value) => new(value.Id,
+        value.PreviousCategoryId, value.NewCategoryId, value.PreviousIsTaxDeductible, value.NewIsTaxDeductible,
+        value.PreviousIsReimbursable, value.NewIsReimbursable, value.PreviousAssignmentSource,
+        value.NewAssignmentSource, value.PreviousAppliedRuleId, value.NewAppliedRuleId, value.ReasonCode, value.Note,
+        value.CreatedAt, value.PreviousVersion, value.NewVersion, value.ReversesCorrectionId);
+}
+public sealed record ClassificationCorrectionPageResponse(IReadOnlyList<ClassificationCorrectionResponse> Items,
+    string? NextCursor)
+{
+    public static ClassificationCorrectionPageResponse FromApplication(CorrectionPage page) =>
+        new(page.Items.Select(ClassificationCorrectionResponse.FromDomain).ToArray(), page.NextCursor);
 }
 public sealed record TransactionNormalizationResponse(Guid Id, Guid OperationId, long TransactionVersion, string OriginalAmount,
     string SourceCurrency, string? NormalizedAmount, string TargetCurrency, string? Rate, string Provider, string DataSetVersion,

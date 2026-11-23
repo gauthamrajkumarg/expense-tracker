@@ -9,6 +9,8 @@ public sealed record CategorizationPreviewItem(Guid TransactionId, DateOnly Occu
     string? Description, Guid CurrentCategoryId, long Version, string CategoryAssignmentSource);
 
 public sealed record CategorizationPreview(CategorizationRule Rule, int TotalMatches,
-    IReadOnlyList<CategorizationPreviewItem> Sample);
+    IReadOnlyList<CategorizationPreviewItem> Sample, int WinningMatches = 0,
+    int ShadowedMatches = 0, int ProtectedMatches = 0);
 
-public sealed record CategorizationApplyResult(Guid RuleId, int MatchedCount, int AppliedCount);
+public sealed record CategorizationApplyResult(Guid RuleId, int MatchedCount, int AppliedCount,
+    int ProtectedCount = 0, int ShadowedCount = 0, int CorrectionCount = 0);

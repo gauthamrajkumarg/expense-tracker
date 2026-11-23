@@ -47,6 +47,11 @@ const transaction: Schemas["TransactionResponse"] = {
   createdAt: stamp,
   updatedAt: stamp,
   version: 1,
+  isTaxDeductible: false,
+  isReimbursable: false,
+  categoryAssignmentSource: "manual",
+  appliedRuleId: null,
+  correctionCount: 0,
 };
 const historicalSnapshot: Schemas["TransactionNormalizationResponse"] = {
   id: "50000000-0000-4000-8000-000000000001",
@@ -128,6 +133,46 @@ export async function installLedger(
         ]
       : [{ ...transaction }];
   let rules: Schemas["CategorizationRuleResponse"][] = [];
+  let corrections: Schemas["ClassificationCorrectionResponse"][] = [];
+  const recurringBase: Schemas["RecurringCandidateResponse"][] = ["a", "b"].map(
+    (suffix, index) => ({
+      fingerprint: `v1_${suffix.repeat(64)}`,
+      displayName:
+        index === 0 ? "Synthetic Coffee Membership" : "Synthetic Cloud Plan",
+      normalizedMerchant: index === 0 ? "SYNTHETIC COFFEE" : "SYNTHETIC CLOUD",
+      currency: "THB",
+      cadence: "monthly",
+      occurrenceCount: 3,
+      gapCount: 2,
+      matchingGapCount: 2,
+      lastOccurrence: "2026-03-01",
+      nextExpectedDate: "2026-04-01",
+      medianAmount: index === 0 ? "100" : "200",
+      minimumAmount: index === 0 ? "90" : "200",
+      maximumAmount: index === 0 ? "110" : "200",
+      isVariableAmount: index === 0,
+      confidenceExplanation: "2 of 2 calendar gaps fit monthly.",
+      evidence: [
+        {
+          transactionId,
+          occurredOn: "2026-03-01",
+          amount: index === 0 ? "100" : "200",
+          currency: "THB",
+        },
+      ],
+      decisionState: "undecided",
+      decisionVersion: null,
+    }),
+  );
+  const recurringDecisions = new Map<
+    string,
+    {
+      state: string;
+      displayName?: string | null;
+      cadence?: string | null;
+      version: number;
+    }
+  >();
   let monthlyBudget: Schemas["MonthlyBudgetResponse"] | null = null;
   let recalculationId: string | null = null;
   let firstPageAttempts = 0;
@@ -203,6 +248,68 @@ export async function installLedger(
       );
     if (method === "GET" && path === "/api/categorization-rules")
       return json(rules);
+    if (method === "GET" && path === "/api/recurring-candidates") {
+      const views = recurringBase.map((candidate) => {
+        const decision = recurringDecisions.get(candidate.fingerprint);
+        return decision
+          ? {
+              ...candidate,
+              displayName: decision.displayName ?? candidate.displayName,
+              cadence: decision.cadence ?? candidate.cadence,
+              decisionState: decision.state,
+              decisionVersion: decision.version,
+            }
+          : candidate;
+      });
+      const includeDismissed =
+        url.searchParams.get("includeDismissed") === "true";
+      return json({
+        confirmed: views.filter((item) => item.decisionState === "confirmed"),
+        likely: views.filter((item) => item.decisionState === "undecided"),
+        dismissed: includeDismissed
+          ? views.filter((item) => item.decisionState === "dismissed")
+          : [],
+      } satisfies Schemas["RecurringOverviewResponse"]);
+    }
+    const recurringMatch = path.match(
+      /^\/api\/recurring-candidates\/(v1_[0-9a-f]{64})\/decision$/,
+    );
+    if (recurringMatch && method === "PUT") {
+      const fingerprint = recurringMatch[1];
+      const body =
+        request.postDataJSON() as Schemas["PutRecurringDecisionRequest"];
+      const current = recurringDecisions.get(fingerprint);
+      const version = (current?.version ?? 0) + 1;
+      recurringDecisions.set(fingerprint, {
+        state: body.state,
+        displayName: body.displayName,
+        cadence: body.correctedCadence,
+        version,
+      });
+      return json({
+        fingerprint,
+        state: body.state,
+        displayName: body.displayName ?? null,
+        correctedCadence: body.correctedCadence ?? null,
+        isActive: true,
+        version,
+        eventCount: version,
+      } satisfies Schemas["RecurringDecisionResponse"]);
+    }
+    if (recurringMatch && method === "DELETE") {
+      const fingerprint = recurringMatch[1];
+      const current = recurringDecisions.get(fingerprint)!;
+      recurringDecisions.delete(fingerprint);
+      return json({
+        fingerprint,
+        state: current.state,
+        displayName: current.displayName ?? null,
+        correctedCadence: current.cadence ?? null,
+        isActive: false,
+        version: current.version + 1,
+        eventCount: current.version + 1,
+      } satisfies Schemas["RecurringDecisionResponse"]);
+    }
     if (method === "GET" && path === "/api/insights/monthly")
       return json({
         month: url.searchParams.get("month") ?? "2026-10",
@@ -249,6 +356,9 @@ export async function installLedger(
           version: 1,
         },
         totalMatches: 1,
+        winningMatches: 0,
+        shadowedMatches: 0,
+        protectedMatches: 1,
         sample: [
           {
             transactionId,
@@ -284,6 +394,9 @@ export async function installLedger(
         ruleId,
         matchedCount: 1,
         appliedCount: 0,
+        protectedCount: 1,
+        shadowedCount: 0,
+        correctionCount: 0,
       } satisfies Schemas["CategorizationApplyResponse"]);
     if (path === `/api/accounts/${accountId}` && method === "PATCH") {
       currentAccount = {
@@ -457,6 +570,86 @@ export async function installLedger(
       };
       rows = [saved, ...rows];
       return json(saved, 201);
+    }
+    if (
+      path === `/api/transactions/${transactionId}/corrections` &&
+      method === "GET"
+    )
+      return json({
+        items: corrections,
+        nextCursor: null,
+      } satisfies Schemas["ClassificationCorrectionPageResponse"]);
+    if (
+      path === `/api/transactions/${transactionId}/classification` &&
+      method === "PATCH"
+    ) {
+      const body =
+        request.postDataJSON() as Schemas["UpdateClassificationRequest"];
+      const current = rows.find((row) => row.id === transactionId)!;
+      const nextVersion = Number(current.version) + 1;
+      const correction: Schemas["ClassificationCorrectionResponse"] = {
+        id: "80000000-0000-4000-8000-000000000001",
+        previousCategoryId: current.categoryId,
+        newCategoryId: body.categoryId,
+        previousIsTaxDeductible: current.isTaxDeductible,
+        newIsTaxDeductible: body.isTaxDeductible,
+        previousIsReimbursable: current.isReimbursable,
+        newIsReimbursable: body.isReimbursable,
+        previousAssignmentSource: current.categoryAssignmentSource,
+        newAssignmentSource: "manual",
+        previousAppliedRuleId: current.appliedRuleId,
+        newAppliedRuleId: null,
+        reasonCode: "user_correction",
+        note: body.note ?? null,
+        createdAt: stamp,
+        previousVersion: current.version,
+        newVersion: nextVersion,
+        reversesCorrectionId: null,
+      };
+      corrections = [correction, ...corrections];
+      const saved = {
+        ...current,
+        ...body,
+        version: nextVersion,
+        categoryAssignmentSource: "manual",
+        appliedRuleId: null,
+        correctionCount: corrections.length,
+      };
+      rows = rows.map((row) => (row.id === transactionId ? saved : row));
+      return json(saved);
+    }
+    if (
+      path ===
+        `/api/transactions/${transactionId}/corrections/80000000-0000-4000-8000-000000000001/reverse` &&
+      method === "POST"
+    ) {
+      const current = rows.find((row) => row.id === transactionId)!;
+      const source = corrections.find((item) => !item.reversesCorrectionId)!;
+      const reversal: Schemas["ClassificationCorrectionResponse"] = {
+        ...source,
+        id: "80000000-0000-4000-8000-000000000002",
+        previousCategoryId: current.categoryId,
+        newCategoryId: source.previousCategoryId,
+        previousIsTaxDeductible: current.isTaxDeductible,
+        newIsTaxDeductible: source.previousIsTaxDeductible,
+        previousIsReimbursable: current.isReimbursable,
+        newIsReimbursable: source.previousIsReimbursable,
+        reasonCode: "correction_reversed",
+        previousVersion: current.version,
+        newVersion: Number(current.version) + 1,
+        reversesCorrectionId: source.id,
+      };
+      corrections = [reversal, ...corrections];
+      const saved = {
+        ...current,
+        categoryId: source.previousCategoryId,
+        isTaxDeductible: source.previousIsTaxDeductible,
+        isReimbursable: source.previousIsReimbursable,
+        version: Number(current.version) + 1,
+        correctionCount: corrections.length,
+      };
+      rows = rows.map((row) => (row.id === transactionId ? saved : row));
+      return json(saved);
     }
     if (path === `/api/transactions/${transactionId}` && method === "PATCH") {
       const body =

@@ -11,7 +11,8 @@ using ExpenseTracker.Domain.Transactions;
 namespace ExpenseTracker.Application.Transactions;
 
 public sealed record CreateTransactionCommand(Guid OperationId, Guid AccountId, Guid CategoryId, string TransactionType, string Amount,
-    DateOnly OccurredOn, string? Note = null, string? Currency = null, string? Merchant = null);
+    DateOnly OccurredOn, string? Note = null, string? Currency = null, string? Merchant = null,
+    string AssignmentSource = TransactionAssignmentSource.Manual);
 public sealed record UpdateTransactionCommand(Guid AccountId, Guid CategoryId, string TransactionType, string Amount,
     DateOnly OccurredOn, long Version, string? Note = null, string? Currency = null, string? Merchant = null);
 

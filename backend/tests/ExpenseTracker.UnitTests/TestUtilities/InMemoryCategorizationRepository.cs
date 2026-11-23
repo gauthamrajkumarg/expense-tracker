@@ -1,6 +1,5 @@
 using ExpenseTracker.Application.Identity;
 using ExpenseTracker.Application.Organization;
-using ExpenseTracker.Domain.Categories;
 using ExpenseTracker.Domain.Common;
 using ExpenseTracker.Domain.Organization;
 using ExpenseTracker.Domain.Transactions;
@@ -43,7 +42,7 @@ internal sealed class InMemoryCategorizationRepository : ICategorizationReposito
     }
     public Task<IReadOnlyList<FinancialTransaction>> ListCandidatesAsync(UserIdentity owner, string transactionType, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<FinancialTransaction>>([]);
-    public Task<bool> TryAssignAsync(UserIdentity owner, Guid transactionId, long expectedVersion, Category category,
-        Guid ruleId, DateTimeOffset now, CancellationToken ct) => Task.FromResult(false);
+    public Task<bool> TryAssignAsync(UserIdentity owner, FinancialTransaction transaction,
+        long expectedVersion, CancellationToken ct) => Task.FromResult(false);
     private static OwnerKey Key(UserIdentity owner) => OwnerKey.Create(owner.Issuer, owner.Subject);
 }
