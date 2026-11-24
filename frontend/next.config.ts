@@ -12,6 +12,7 @@ export default function createNextConfig(phase: string): NextConfig {
   }
   return {
     output: "standalone",
+    experimental: { agentUpgrade: "security" },
     // Next's default development access logger prints callback code/state and
     // provider-controlled errors verbatim. Disable this unredacted URL channel.
     logging: { incomingRequests: false },
